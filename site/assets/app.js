@@ -343,7 +343,7 @@ function card(i, featured) {
   const alt = safeUrl(i.alt);
   if (alt) { const d = node.querySelector(".act-alt"); d.hidden = false; d.href = alt; }
 
-  node.querySelector(".act-freya").addEventListener("click", () => copyForFreya(i));
+  node.querySelector(".act-copy").addEventListener("click", () => copySummary(i));
   node.querySelector(".act-mute").addEventListener("click", () => toggleMute(i.sourceId));
   const sv = node.querySelector(".act-save");
   const paint = () => { const on = !!saved[i.id]; sv.setAttribute("aria-pressed", String(on)); sv.textContent = on ? "Saved" : "Save"; };
@@ -539,7 +539,7 @@ async function loadArchive() {
   }
   render();
 }
-async function copyForFreya(i) {
+async function copySummary(i) {
   const brief = [
     `Title: ${i.title}`,
     `Type: ${i.kind} · Source: ${i.source} · Published: ${i.published.slice(0, 10)}`,
@@ -548,9 +548,8 @@ async function copyForFreya(i) {
     `Link: ${i.url}`,
     i.ai ? `Why it matters: ${i.ai}` : null,
     i.summary ? `\nSummary: ${i.summary}` : null,
-    `\nFreya, summarise this, explain why it matters, and list related work.`,
   ].filter(Boolean).join("\n");
-  try { await navigator.clipboard.writeText(brief); toast("Brief copied. Paste it into Freya"); }
+  try { await navigator.clipboard.writeText(brief); toast("Summary copied"); }
   catch { toast("Clipboard blocked by the browser"); }
 }
 

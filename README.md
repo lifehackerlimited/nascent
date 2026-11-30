@@ -80,14 +80,14 @@ python3 scripts/collect.py arxiv-ai nasa   # test specific sources
 python3 -m http.server -d site 8000 # open http://localhost:8000
 ```
 
-## Connecting Freya
+## Connecting your own tools or AI assistant (e.g. Freya)
 
 The portal never talks to Freya, and Freya's server is never exposed. Freya **pulls** the public files instead:
 
 - `https://nascent.today/data/feed.json` — structured feed (schema below)
 - `https://nascent.today/data/latest.md` — Markdown digest grouped by topic, ideal for RAG / summarisation
 
-Each card also has **Copy for Freya**, which copies a ready-made brief for pasting into a chat.
+Each card also has **Copy summary**, which copies the title, source, link and summary for pasting into notes, chat or an AI assistant.
 
 ```jsonc
 {
