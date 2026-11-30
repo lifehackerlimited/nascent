@@ -116,7 +116,7 @@ def footer() -> str:
       <a href="{ABS}privacy/">Privacy</a>{cookie_link()}<a href="{ABS}terms/">Terms</a><a href="{ABS}contact/">Contact</a>
       <a href="https://github.com/{E(repo)}" rel="noopener">Open source</a>
     </nav>
-    <p>{E(NAME)} is open source, built on MCT (Media Collection Tool), and run by {E(c["name"].rstrip("."))}. Content belongs to the original publishers; every story links to its source.</p>
+    <p>{E(NAME)} is open source and run by {E(c["name"].rstrip("."))}. Content belongs to the original publishers; every story links to its source.</p>
   </footer>"""
 
 
@@ -291,7 +291,7 @@ def build_pricing():
         <p class="plan-for">For startups, labs, funds and newsrooms</p>
         <ul>
           <li>Pro digests for up to {P["team_seats"]} people</li>
-          <li>Private JSON API with a 180-day archive</li>
+          <li>Private data feed for your own tools, with a 180-day archive</li>
           <li>Priority requests for new sources</li>
           <li>Invoices for your finance team</li>
         </ul>
@@ -304,7 +304,7 @@ def build_pricing():
       <h3>Will I be charged during the trial?</h3>
       <p>No. You're charged on day {t + 1} unless you cancel first. We'll email you before the trial ends, and you can cancel from your <a href="{ABS}account/">account page</a> in two clicks.</p>
       <h3>Is the website itself free?</h3>
-      <p>Yes, always. Paid plans pay for the extras: personal email briefings, AI summaries and the team API. They also keep the site ad-free.</p>
+      <p>Yes, always. Paid plans pay for the extras: personal email briefings, AI summaries and the team data feed. They also keep the site ad-free.</p>
       <h3>Who handles my payment?</h3>
       <p>Stripe. Your card details go straight to Stripe and never touch {E(NAME)}. For paid plans Stripe acts as the reseller (merchant of record), so your receipt comes from Stripe and VAT is handled correctly wherever you live. Prices include VAT where it applies.</p>
       <h3>Do you offer licences for a whole university or company?</h3>
@@ -401,7 +401,7 @@ def build_legal():
         <li>Paid plans (Pro, Student, Team) start with a {t}-day free trial. Unless you cancel before it ends, your subscription starts automatically and you're charged the price shown at sign-up, then again each month or year until you cancel.</li>
         <li>You can cancel at any time in the account portal. Cancelling stops future payments, and you keep access until the end of the period you've paid for.</li>
         <li>Student plans are for current students and university staff. We may ask for proof, and may move a subscription that doesn't qualify to the Pro price after telling you.</li>
-        <li>Team plans cover up to {P["team_seats"]} named people in one organisation. Private API addresses are confidential to your team and must not be shared or republished.</li>
+        <li>Team plans cover up to {P["team_seats"]} named people in one organisation. Private data-feed addresses are confidential to your team and must not be shared or republished.</li>
         <li>We may change prices with at least 30 days' notice by email. A change applies from your next renewal after the notice period.</li>
       </ul>
       <h2>Refunds and your right to cancel</h2>
@@ -485,15 +485,22 @@ ACRONYMS = {"ai", "llm", "llms", "gpu", "gpus", "cpu", "api", "rag", "nasa", "es
             "nlp", "crispr", "mrna", "dna", "rna", "ev", "evs", "iot", "5g", "6g", "uk", "us", "eu", "mcp", "tpu", "npu"}
 
 
+BRANDS = {"github": "GitHub", "gitlab": "GitLab", "openai": "OpenAI", "deepmind": "DeepMind", "chatgpt": "ChatGPT", "youtube": "YouTube", "linkedin": "LinkedIn", "tiktok": "TikTok", "iphone": "iPhone", "ipad": "iPad", "macos": "macOS", "ios": "iOS", "spacex": "SpaceX", "huggingface": "Hugging Face", "xai": "xAI", "nvidia": "Nvidia", "pytorch": "PyTorch", "tensorflow": "TensorFlow", "javascript": "JavaScript", "typescript": "TypeScript", "webassembly": "WebAssembly", "bepicolombo": "BepiColombo", "deepseek": "DeepSeek", "postgresql": "PostgreSQL"}
+
+
 def nice(term: str) -> str:
     out = []
     for n, w in enumerate(term.split()):
-        if w in ACRONYMS:
+        if w in BRANDS:
+            out.append(BRANDS[w])
+        elif w in ACRONYMS:
             out.append(w.upper())
         elif n and w in SMALL:
             out.append(w)
-        elif any(c.isdigit() or c.isupper() for c in w):
-            out.append(w)
+        elif re.fullmatch(r"[a-z]{1,4}-?\d[\w.\-]*", w):
+            out.append(w.upper())  # model and event codes: gpt-5, glm-5.4, cop31
+        elif any(c.isupper() for c in w):
+            out.append(w)  # already has its own capitals
         else:
             out.append(w[:1].upper() + w[1:])
     return " ".join(out)

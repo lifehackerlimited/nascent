@@ -69,7 +69,8 @@ def paywall(url: str) -> str | None:
 KIND_RANK = {"research": 0, "news": 1, "insight": 2, "solution": 3, "launch": 4, "learn": 5, "discussion": 6}
 TSTOP = set("""a an the and or of to in on for with from by at as is are was were be been this that these those it its into over
 under via how why what when who new your you we our can will not no than more most about after before up out show hn ask
-using use based just now one two make made says said here there all has have had his her their they them get""".split())
+using use based just now one two make made says said here there all has have had his her their they them get
+need needs needed first last next its it's getting gets""".split())
 
 
 TRACKING = re.compile(r"^(utm_|ref$|ref_|source$|fbclid$|gclid$|mc_cid$|mc_eid$|cmpid$|via$|s$|si$)")
@@ -207,13 +208,15 @@ MAINSTREAM = {"the-verge", "wired-science", "wired-ai", "techcrunch", "ars", "ar
               "new-scientist", "the-register", "the-conversation", "stat-news", "venturebeat-ai"}
 STAGE = {"research": "paper", "solution": "code", "launch": "code", "discussion": "talk", "insight": "talk",
          "learn": "talk", "news": "news"}
-GENERIC = set("""language models language model large language machine learning deep learning open source artificial intelligence
-neural networks neural network reinforcement learning computer vision data science new study study finds researchers
-paper code release model release state art real world case study""".split("\n"))
+# Generic phrases that are never an early signal on their own (comma-separated so multi-word phrases stay intact).
+GENERIC = {p.strip() for p in """language models, language model, large language, machine learning, deep learning, open source,
+artificial intelligence, neural networks, neural network, reinforcement learning, computer vision, data science, new study,
+study finds, researchers, paper code, code release, model release, state art, real world, case study, generative ai,
+foundation model, large models, ai models, ai model, ai agents, ai agent""".split(",") if p.strip()}
 GENERIC_WORDS = set("""model models data system systems learning paper study research approach method methods results
 analysis framework based using toward towards network networks via benchmark dataset agent agents tool tools language
 large small new first open source code app apps time world people year years technology tech science scientists
-llm llms gpt api apis""".split())
+llm llms gpt api apis ceo cto cfo chief founder boss chair chairman president executive""".split())
 
 # Household names and permanent topics: always in the news, so never an "early" signal on their own.
 ESTABLISHED = set("""github gitlab openai anthropic deepmind google alphabet microsoft apple meta facebook amazon aws nvidia
@@ -303,6 +306,8 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
         words = set(t.split())
         if any(len(ids & u) / len(ids) > 0.6 for u in used) or any(words & set(p["term"].split()) and p["term"] in t for p in picked):
             continue  # same story under a different phrase
+        if any(p["term"].rstrip("s") == t.rstrip("s") for p in picked):
+            continue  # singular/plural of one we already have ("coding agent" vs "coding agents")
         used.add(ids)
         docs_sorted = sorted(docs, key=lambda a: a["p"])
         picked.append({
