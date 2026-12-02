@@ -83,6 +83,32 @@ class TopicBuildTests(unittest.TestCase):
                 self.assertEqual(build.load_titles(path), {})
         self.assertEqual(build.load_titles(os.path.join(self.tmp.name, "missing.json")), {})
 
+    def test_titles_keys_normalised_like_page_paths(self):
+        path = os.path.join(self.tmp.name, "seo-titles.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('{"/topics/ai": {"title": "Search Console spelling", "description": "D"}, "topics/space/": {"title": "S", "description": "D"}}')
+        build.TITLES = build.load_titles(path)
+        self.assertEqual(set(build.TITLES), {"/topics/ai/", "/topics/space/"})
+        build.build_topics()
+        self.assertIn("<title>Search Console spelling</title>", self.read("topics/ai/index.html"))
+
+    def test_unreadable_titles_file_gives_defaults(self):
+        path = os.path.join(self.tmp.name, "seo-titles.json")
+        for body in (b"\xff\xfe not utf-8", b"[" * 100000 + b"]" * 100000):
+            with open(path, "wb") as f:
+                f.write(body)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(build.load_titles(path), {})
+            self.assertIn("warning: ignoring seo-titles.json", err.getvalue())
+
+    def test_lone_surrogate_override_ignored(self):
+        build.TITLES = {"/topics/ai/": {"title": "Bad \ud800 title", "description": "Fine description"}}
+        build.build_topics()
+        ai = self.read("topics/ai/index.html")
+        self.assertIn("AI &amp; ML news and research", ai)
+        self.assertIn('content="Fine description"', ai)
+
     def test_thin_boundary(self):
         now = build.NOW
         self.assertFalse(build.topic_is_thin([item(n, "x", 1, now) for n in range(5)]))

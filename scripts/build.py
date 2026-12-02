@@ -20,23 +20,45 @@ from datetime import datetime, timedelta, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-CFG = json.load(open(os.path.join(ROOT, "config.json")))
+CFG = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8"))
 FEED_PATH = os.path.join(SITE, "data", "feed.json")
-FEED = json.load(open(FEED_PATH)) if os.path.exists(FEED_PATH) else {"items": [], "topics": {}, "sources": []}
+FEED = json.load(open(FEED_PATH, encoding="utf-8")) if os.path.exists(FEED_PATH) else {"items": [], "topics": {}, "sources": []}
 
 TITLES_PATH = os.path.join(ROOT, "seo-titles.json")
 # Approved title/description fixes, {"/topics/ai/": {"title": "...", "description": "..."}}; applied by page().
 def load_titles(path: str = TITLES_PATH) -> dict:
-    """Read seo-titles.json; a missing, malformed or non-object file must never break the build."""
+    """Read seo-titles.json, keys normalised as page() looks them up ("/topics/ai" -> "/topics/ai/"), so a key
+    spelt as Search Console shows the path still matches. A missing, malformed or non-object file, or one that
+    can't be read for any reason (bad UTF-8, nesting deep enough to hit the recursion limit), must never break
+    the build: a warning and no overrides. Non-string keys are skipped."""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
         return {}
-    except (ValueError, OSError) as e:
-        print(f"warning: ignoring {os.path.basename(path)}: {e}", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - the hourly build must never die on this file
+        print(f"warning: ignoring {os.path.basename(path)}: {type(e).__name__}: {e}"[:300], file=sys.stderr)
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    return {_norm_key(k): v for k, v in data.items() if isinstance(k, str)}
+
+
+def _override(value):
+    """An override value page() can use: a non-empty string that encodes as UTF-8 (no lone surrogates)."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def _norm_key(path: str) -> str:
+    """Page path -> seo-titles.json key: leading slash, trailing slash unless it is a .html file."""
+    p = path.strip("/")
+    return "/" + p + ("" if path.endswith(".html") or not p else "/")
 
 
 TITLES = load_titles()
@@ -139,18 +161,11 @@ def footer() -> str:
   </footer>"""
 
 
-def _norm_key(path: str) -> str:
-    """Page path -> seo-titles.json key: leading slash, trailing slash unless it is a .html file."""
-    p = path.strip("/")
-    return "/" + p + ("" if path.endswith(".html") or not p else "/")
-
-
 def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scripts: tuple = ()) -> None:
     ov = TITLES.get(_norm_key(path))
     if isinstance(ov, dict):
-        t, d = ov.get("title"), ov.get("description")
-        title = t if isinstance(t, str) and t.strip() else title
-        desc = d if isinstance(d, str) and d.strip() else desc
+        title = _override(ov.get("title")) or title
+        desc = _override(ov.get("description")) or desc
     sc = "".join(f'\n  <script src="{ABS}assets/{s}" defer></script>' for s in ("pages.js",) + tuple(scripts))
     doc = f"""<!doctype html>
 <html lang="en">
@@ -187,7 +202,7 @@ def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scr
 """
     out = os.path.join(SITE, path.strip("/"), "index.html") if not path.endswith(".html") else os.path.join(SITE, path)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write(doc)
 
 
@@ -515,7 +530,7 @@ def build_topics():
 # ------------------------------------------------------------------ signal pages (SEO)
 def load_signal_history() -> list:
     try:
-        return json.load(open(os.path.join(SITE, "data", "signals.json")))
+        return json.load(open(os.path.join(SITE, "data", "signals.json"), encoding="utf-8"))
     except Exception:
         return []
 
@@ -682,7 +697,7 @@ def atom(path: str, title: str, items: list) -> None:
 """
     out = os.path.join(SITE, path)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write(doc)
 
 
@@ -702,9 +717,9 @@ def build_meta_files():
     paths += [f"topics/{k}/" for k in indexable_topics()]  # thin topics are noindex, so keep them out of the sitemap
     day = NOW.strftime("%Y-%m-%d")
     urls = "\n".join(f"  <url><loc>{E(BASE)}/{p}</loc><lastmod>{day}</lastmod></url>" for p in paths)
-    with open(os.path.join(SITE, "sitemap.xml"), "w") as f:
+    with open(os.path.join(SITE, "sitemap.xml"), "w", encoding="utf-8") as f:
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n</urlset>\n')
-    with open(os.path.join(SITE, "robots.txt"), "w") as f:
+    with open(os.path.join(SITE, "robots.txt"), "w", encoding="utf-8") as f:
         f.write(f"User-agent: *\nAllow: /\nDisallow: {ABS}account/\nDisallow: {ABS}api/\n\nSitemap: {BASE}/sitemap.xml\n")
     manifest = {
         "name": f"{NAME} — {CFG['tagline']}",
@@ -719,13 +734,13 @@ def build_meta_files():
         + ([{"src": f"{ABS}assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]
            if os.path.exists(os.path.join(SITE, "assets", "icon-512.png")) else []),
     }
-    with open(os.path.join(SITE, "manifest.webmanifest"), "w") as f:
+    with open(os.path.join(SITE, "manifest.webmanifest"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     public = {
         "name": NAME, "tagline": CFG["tagline"], "base": ABS, "repo": CFG["github_repo"],
         "plans": P, "stripe": {k: v for k, v in CFG["stripe"].items() if safe(v)},
     }
-    with open(os.path.join(SITE, "assets", "config.js"), "w") as f:
+    with open(os.path.join(SITE, "assets", "config.js"), "w", encoding="utf-8") as f:
         f.write("// Generated by scripts/build.py from config.json. Public values only.\n")
         f.write(f"window.NASCENT_CONFIG = {json.dumps(public, separators=(',', ':'))};\n")
 
@@ -733,11 +748,11 @@ def build_meta_files():
 def build_index():
     """Refresh the generated <head> block in the hand-written index.html."""
     p = os.path.join(SITE, "index.html")
-    s = open(p).read()
+    s = open(p, encoding="utf-8").read()
     block = meta(f"{NAME} — {CFG['tagline'].rstrip('.')}", CFG["description"], "")
     s = re.sub(r"<!-- meta:start -->.*?<!-- meta:end -->", f"<!-- meta:start -->\n  {block}\n  <!-- meta:end -->", s, flags=re.S)
     s = re.sub(r"<!-- footer:start -->.*?<!-- footer:end -->", f"<!-- footer:start -->\n  {footer()}\n  <!-- footer:end -->", s, flags=re.S)
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         f.write(s)
 
 
