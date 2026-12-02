@@ -217,7 +217,8 @@ GENERIC_WORDS = set("""model models data system systems learning paper study res
 analysis framework based using toward towards network networks via benchmark dataset agent agents tool tools language
 large small new first open source code app apps time world people year years technology tech science scientists
 llm llms gpt api apis ceo cto cfo chief founder boss chair chairman president executive need needs
-employees staff workers ship ships shipped shipping launch launches launched""".split())
+employees staff workers ship ships shipped shipping launch launches launched
+historical history mystery mysteries secret secrets""".split())
 
 # Household names and permanent topics: always in the news, so never an "early" signal on their own.
 ESTABLISHED = set("""github gitlab openai anthropic deepmind google alphabet microsoft apple meta facebook amazon aws nvidia
@@ -235,6 +236,7 @@ openai's stackoverflow iphone ipad android windows linux macos ios crowdstrike c
     "heart disease", "climate crisis", "privacy policy", "open source", "open-source software", "cyber security",
     "cybersecurity", "supply chain", "supply chains", "public health", "mental health", "human rights",
     "solar cells", "solar panels", "wind turbines", "programming language", "programming languages", "big tech",
+    "software engineering", "software development", "computer science", "data science", "web development",
 }
 
 
