@@ -234,8 +234,18 @@ openai's stackoverflow iphone ipad android windows linux macos ios crowdstrike c
     "code review", "github actions", "math problems", "brain cells", "prostate cancer", "breast cancer", "lung cancer",
     "heart disease", "climate crisis", "privacy policy", "open source", "open-source software", "cyber security",
     "cybersecurity", "supply chain", "supply chains", "public health", "mental health", "human rights",
-    "solar cells", "solar panels", "wind turbines",
+    "solar cells", "solar panels", "wind turbines", "programming language", "programming languages", "big tech",
 }
+
+
+BRANDS = {w for w in ESTABLISHED if " " not in w}
+
+
+def is_generic(t: str) -> bool:
+    """Not an early signal: a household name, a product of one ("apple music"), all filler words, or a fragment."""
+    words = t.split()
+    return (t in ESTABLISHED or any(w in BRANDS for w in words)
+            or all(w in GENERIC_WORDS for w in words) or any(w in TSTOP for w in words))
 
 
 def family(sid: str) -> str:
@@ -283,7 +293,7 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
                     last7[t] += 1
     scored = []
     for t, docs in by_term.items():
-        if t in ESTABLISHED or all(w in ESTABLISHED or w in GENERIC_WORDS for w in t.split()):
+        if is_generic(t):
             continue  # a household name (or two of them, e.g. "spacex starship") isn't an early signal
         if span >= 14 and total30[t] and last7[t] / total30[t] < 0.35:
             continue
@@ -373,8 +383,7 @@ def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> li
         h["items"] = sorted(merged, key=lambda x: x.get("p", ""), reverse=True)[:12]
         hist[slug] = h
     cutoff = (NOW - timedelta(days=keep_days)).strftime("%Y-%m-%d")
-    generic = lambda t: (t in ESTABLISHED or all(w in ESTABLISHED or w in GENERIC_WORDS for w in t.split())
-                         or any(w in TSTOP for w in t.split()))
+    generic = is_generic
     out = [h for h in hist.values() if h.get("last_flagged", "") >= cutoff and not generic(h.get("term", ""))]
     out.sort(key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)
     # one page per idea: "coding agent" and "coding agents" are the same signal; keep the most recent
