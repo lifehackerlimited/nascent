@@ -1,6 +1,6 @@
 # Show HN launch
 
-**When:** Tuesday 8 Dec or Wednesday 9 Dec 2026, between **1pm and 3pm UK time** (8–10am US Eastern). Avoid Monday, Friday and the weekend.
+**When:** **Tuesday 8 Dec 2026, between 1pm and 3pm UK time** (8–10am US Eastern).
 **Where:** https://news.ycombinator.com/submit, signed in to your own Hacker News account.
 **Who posts:** you. Write and reply in the first person.
 
