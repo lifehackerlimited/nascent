@@ -584,14 +584,25 @@ def build_signals():
     body = f"""    <section class="page-hero">
       <p class="eyebrow">Nascent signals</p>
       <h1>Ideas before they hit the mainstream</h1>
-      <p class="lede">Terms spreading across research papers, open-source code and developer discussion before most news outlets cover them. Updated every few hours; each signal keeps its own page.</p>
+      <p class="lede">Terms spreading across research papers, open-source code and developer discussion before most news outlets cover them. Updated every hour; each signal keeps its own page.</p>
       <div class="btn-row"><a class="btn btn-primary" href="{ABS}pricing/">Get signals by email</a><a class="btn" href="{ABS}">Open the live feed</a></div>
     </section>
     <section class="signal-grid">
       <h2 class="section-title">Active now</h2>
 {act_html}
     </section>
-    {old_html}"""
+    {old_html}
+    <section class="prose signal-explainer" id="how-scoring-works">
+      <h2>How the score works</h2>
+      <p>Every story from the last three weeks is broken into two-word phrases and distinctive names (like model codes). A phrase becomes a signal only if all of these hold:</p>
+      <ul>
+        <li>it appears in at least 3 stories, from at least 3 independent source groups, at 2 or more stages (paper, code, discussion, news), but in under 3% of all stories;</li>
+        <li>at least one of those stages is research papers or code;</li>
+        <li>under half of its mentions are news stories, and it isn't a household name or a long-standing field;</li>
+        <li>it is rising: once there are two weeks of history, at least 35% of its 30-day mentions must come from the last 7 days.</li>
+      </ul>
+      <p>The score (0–99) is 35% source-group spread, 25% stage spread, 20% how many mentions are from the last 3 days and 20% how new the term is. It is cut by up to 75% as mainstream outlets pick the term up, and boosted 10% when papers mention it but news doesn't yet. The one-line descriptions are written by an AI model and can be wrong. The code is open source: <a href="https://github.com/lifehackerlimited/nascent/blob/main/scripts/enrich.py">enrich.py</a>.</p>
+    </section>"""
     page("signals/", f"Nascent signals: emerging tech before the mainstream — {NAME}",
          "Early signals in emerging technology: ideas spreading across research papers, open-source code and discussion before mainstream news.", body)
 

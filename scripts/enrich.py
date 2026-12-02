@@ -216,18 +216,25 @@ foundation model, large models, ai models, ai model, ai agents, ai agent""".spli
 GENERIC_WORDS = set("""model models data system systems learning paper study research approach method methods results
 analysis framework based using toward towards network networks via benchmark dataset agent agents tool tools language
 large small new first open source code app apps time world people year years technology tech science scientists
-llm llms gpt api apis ceo cto cfo chief founder boss chair chairman president executive""".split())
+llm llms gpt api apis ceo cto cfo chief founder boss chair chairman president executive need needs
+employees staff workers ship ships shipped shipping launch launches launched""".split())
 
 # Household names and permanent topics: always in the news, so never an "early" signal on their own.
 ESTABLISHED = set("""github gitlab openai anthropic deepmind google alphabet microsoft apple meta facebook amazon aws nvidia
 intel amd tesla spacex nasa esa jaxa isro starship starlink chatgpt claude gemini copilot grok xai youtube tiktok
 linkedin reddit wikipedia huggingface hugging face samsung huawei tsmc arm qualcomm ibm oracle netflix uber
-openai's stackoverflow iphone ipad android windows linux macos ios""".split()) | {
+openai's stackoverflow iphone ipad android windows linux macos ios crowdstrike cloudflare""".split()) | {
     "elon musk", "sam altman", "jensen huang", "sundar pichai", "satya nadella", "mark zuckerberg", "tim cook",
     "dario amodei", "demis hassabis", "climate change", "global warming", "artificial intelligence", "hugging face",
     "united states", "white house", "silicon valley", "supreme court", "european union", "data centers",
     "data center", "stock market", "wall street", "social media", "electric vehicles", "renewable energy",
     "nuclear power", "space station", "mars rover", "james webb", "webb telescope", "black holes", "black hole",
+    # long-standing fields and everyday topics: real, but never "emerging"
+    "linux kernel", "machine learning", "deep learning", "solar system", "national security", "data protection",
+    "code review", "github actions", "math problems", "brain cells", "prostate cancer", "breast cancer", "lung cancer",
+    "heart disease", "climate crisis", "privacy policy", "open source", "open-source software", "cyber security",
+    "cybersecurity", "supply chain", "supply chains", "public health", "mental health", "human rights",
+    "solar cells", "solar panels", "wind turbines",
 }
 
 
@@ -366,6 +373,16 @@ def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> li
         h["items"] = sorted(merged, key=lambda x: x.get("p", ""), reverse=True)[:12]
         hist[slug] = h
     cutoff = (NOW - timedelta(days=keep_days)).strftime("%Y-%m-%d")
-    generic = lambda t: t in ESTABLISHED or all(w in ESTABLISHED or w in GENERIC_WORDS for w in t.split())
+    generic = lambda t: (t in ESTABLISHED or all(w in ESTABLISHED or w in GENERIC_WORDS for w in t.split())
+                         or any(w in TSTOP for w in t.split()))
     out = [h for h in hist.values() if h.get("last_flagged", "") >= cutoff and not generic(h.get("term", ""))]
-    return sorted(out, key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)
+    out.sort(key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)
+    # one page per idea: "coding agent" and "coding agents" are the same signal; keep the most recent
+    kept, stems = [], set()
+    for h in out:
+        stem = re.sub(r"(?<=[a-z]{3})s$", "", h.get("term", "").lower())
+        if stem in stems:
+            continue
+        stems.add(stem)
+        kept.append(h)
+    return kept
