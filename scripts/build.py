@@ -26,7 +26,20 @@ FEED = json.load(open(FEED_PATH)) if os.path.exists(FEED_PATH) else {"items": []
 
 TITLES_PATH = os.path.join(ROOT, "seo-titles.json")
 # Approved title/description fixes, {"/topics/ai/": {"title": "...", "description": "..."}}; applied by page().
-TITLES = json.load(open(TITLES_PATH)) if os.path.exists(TITLES_PATH) else {}
+def load_titles(path: str = TITLES_PATH) -> dict:
+    """Read seo-titles.json; a missing, malformed or non-object file must never break the build."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (ValueError, OSError) as e:
+        print(f"warning: ignoring {os.path.basename(path)}: {e}", file=sys.stderr)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+TITLES = load_titles()
 THIN_MIN_ITEMS, THIN_WINDOW_DAYS = 5, 30  # a topic needs this many stories in this window to be indexed
 
 E = html.escape
@@ -126,9 +139,18 @@ def footer() -> str:
   </footer>"""
 
 
+def _norm_key(path: str) -> str:
+    """Page path -> seo-titles.json key: leading slash, trailing slash unless it is a .html file."""
+    p = path.strip("/")
+    return "/" + p + ("" if path.endswith(".html") or not p else "/")
+
+
 def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scripts: tuple = ()) -> None:
-    ov = TITLES.get("/" + path.strip("/") + ("" if path.endswith(".html") or not path.strip("/") else "/")) or {}
-    title, desc = ov.get("title") or title, ov.get("description") or desc
+    ov = TITLES.get(_norm_key(path))
+    if isinstance(ov, dict):
+        t, d = ov.get("title"), ov.get("description")
+        title = t if isinstance(t, str) and t.strip() else title
+        desc = d if isinstance(d, str) and d.strip() else desc
     sc = "".join(f'\n  <script src="{ABS}assets/{s}" defer></script>' for s in ("pages.js",) + tuple(scripts))
     doc = f"""<!doctype html>
 <html lang="en">

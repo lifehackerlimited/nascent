@@ -3,6 +3,8 @@
 build.py reads the real feed at import time; each test patches the module's
 FEED / SITE / TITLES globals so nothing touches the real site/ folder.
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -65,6 +67,26 @@ class TopicBuildTests(unittest.TestCase):
         self.assertIn('<meta name="description" content="Custom AI description">', ai)
         self.assertIn('<meta property="og:title" content="Custom AI title">', ai)
         self.assertIn("news and research, updated daily", self.read("topics/space/index.html"))  # others untouched
+
+    def test_bad_override_entries_ignored(self):
+        build.TITLES = {"/topics/ai/": "Foo", "/topics/space/": {"title": 5, "description": ["x"]}}
+        build.build_topics()
+        self.assertIn("AI &amp; ML news and research", self.read("topics/ai/index.html"))
+        self.assertIn("Space news and research", self.read("topics/space/index.html"))
+
+    def test_malformed_or_non_object_titles_file_gives_defaults(self):
+        for body in ("{not json", "[1, 2]"):
+            path = os.path.join(self.tmp.name, "seo-titles.json")
+            with open(path, "w") as f:
+                f.write(body)
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(build.load_titles(path), {})
+        self.assertEqual(build.load_titles(os.path.join(self.tmp.name, "missing.json")), {})
+
+    def test_thin_boundary(self):
+        now = build.NOW
+        self.assertFalse(build.topic_is_thin([item(n, "x", 1, now) for n in range(5)]))
+        self.assertTrue(build.topic_is_thin([item(n, "x", 1, now) for n in range(4)]))
 
 
 if __name__ == "__main__":
