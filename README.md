@@ -1,12 +1,12 @@
 # Nascent
 
-**Technology, at the moment it's born.** Catch it before it hits the mainstream at [nascent.news](https://nascent.news). A free, open-source media outlet for the frontier: the latest **research, news, analysis, open-source solutions, launches, learning material and community discussion** on emerging technology, collected from ~140 public sources every few hours and presented in one calm, fast feed.
+**Technology, at the moment it's born.** Catch it before it hits the mainstream at [nascent.today](https://nascent.today). A free, open-source media outlet for the frontier: the latest **research, news, analysis, open-source solutions, launches, learning material and community discussion** on emerging technology, collected from ~140 public sources every few hours and presented in one calm, fast feed.
 
 Built on **MCT (Media Collection Tool)**. No server, no database and no ads. Google Analytics (via Tag Manager) loads only after a visitor accepts the cookie banner. It runs entirely on **GitHub Actions + GitHub Pages**, for free.
 
 ```
  ┌──────────────── GitHub (free) ────────────────┐
- │  Actions (cron, every 3h)                     │
+ │  Actions (cron, hourly)                       │
  │   └─ scripts/collect.py ──► site/data/*.json  │
  │  Pages (static CDN)  index.html + feed.json ──┼──► readers' browsers
  └─────────────────────────────────────┼─────────┘
@@ -39,7 +39,7 @@ Secrets go in **Settings → Secrets and variables → Actions → Secrets**. Th
 |---|---|
 | `ANTHROPIC_API_KEY` | AI "why it matters" lines and the daily brief (`scripts/summarize.py`, Claude Opus 5.5 by default; set the variable `NASCENT_AI_MODEL` to change model) |
 | `STRIPE_KEY` | Email digests and Team API feeds. Use a Stripe **restricted key** with *read* access to Customers, Subscriptions, Checkout Sessions and Prices only |
-| `RESEND_API_KEY` + variable `DIGEST_FROM` | Sending digests (e.g. `Nascent <digest@nascent.news>`, on a domain verified in Resend) |
+| `RESEND_API_KEY` + variable `DIGEST_FROM` | Sending digests (e.g. `Nascent <digest@nascent.today>`, on a domain verified in Resend) |
 | `ARCHIVE_KEY` | The private 180-day archive for Team plans. Any long random string: `openssl rand -hex 32 \| gh secret set ARCHIVE_KEY` |
 | `OPENALEX_API_KEY` | Reliable scholarly search (anonymous OpenAlex search is often throttled) |
 | `PRODUCTHUNT_TOKEN` | Product Hunt votes and topics (otherwise the public RSS feed) |
@@ -68,7 +68,7 @@ State between runs (archive, AI summaries, first-seen dates) is read back from t
 1. Create a new **public** GitHub repository (e.g. `nascent`) and push this folder to `main`.
 2. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. **Actions** tab → *Collect & publish* → **Run workflow**.
-4. Your portal is live at `https://<your-username>.github.io/nascent/` and refreshes itself every 3 hours.
+4. Your portal is live at `https://<your-username>.github.io/nascent/` and refreshes itself every hour or so.
 
 Optional: add a custom domain in Settings → Pages (GitHub provides free HTTPS).
 

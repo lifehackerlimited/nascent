@@ -2,7 +2,9 @@ name: Collect & publish
 
 on:
   schedule:
-    - cron: "17 */3 * * *"   # every 3 hours
+    # Hourly at an off-peak minute. GitHub's scheduler often skips runs when it's busy (it was managing about
+    # two a day at "every 3 hours"), so asking hourly keeps the site within a few hours even when runs are dropped.
+    - cron: "41 * * * *"
   workflow_dispatch:
     inputs:
       social_now:
@@ -50,6 +52,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NASCENT_AI_MODEL: ${{ vars.NASCENT_AI_MODEL }}
+          NASCENT_AI_LIMIT: "12"   # per run; with hourly runs this keeps daily volume about where it was
       - name: Team API feeds
         run: python scripts/digest.py team-api
         env:
