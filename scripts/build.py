@@ -88,6 +88,7 @@ def meta(title: str, desc: str, path: str, noindex: bool = False) -> str:
         f'<link rel="manifest" href="{ABS}manifest.webmanifest">',
         '<meta name="theme-color" content="#0a0c11">',
         f'<link rel="alternate" type="application/atom+xml" title="{E(NAME)} — latest" href="{ABS}feed.xml">',
+        *([f'<link rel="me" href="{E(CFG["mastodon"])}">'] if CFG.get("mastodon") else []),  # Mastodon verified link
         f'<link rel="stylesheet" href="{ABS}assets/styles.css">',
         f'<script src="{ABS}assets/theme.js"></script>',
         f'<script src="{ABS}assets/config.js"></script>',
