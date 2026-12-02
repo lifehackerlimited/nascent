@@ -228,7 +228,7 @@ openai's stackoverflow iphone ipad android windows linux macos ios crowdstrike c
     "elon musk", "sam altman", "jensen huang", "sundar pichai", "satya nadella", "mark zuckerberg", "tim cook",
     "dario amodei", "demis hassabis", "climate change", "global warming", "artificial intelligence", "hugging face",
     "united states", "white house", "silicon valley", "supreme court", "european union", "data centers",
-    "data center", "stock market", "wall street", "social media", "electric vehicles", "renewable energy",
+    "data center", "data centres", "data centre", "stock market", "wall street", "social media", "electric vehicles", "renewable energy",
     "nuclear power", "space station", "mars rover", "james webb", "webb telescope", "black holes", "black hole",
     # long-standing fields and everyday topics: real, but never "emerging"
     "linux kernel", "machine learning", "deep learning", "solar system", "national security", "data protection",
