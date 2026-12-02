@@ -15,6 +15,7 @@ Optional env:
   SOCIAL_POST_HOUR   hour (UTC) after which the daily post goes out, default 12
   SOCIAL_DRY_RUN     "1" prints the posts instead of sending them
   SOCIAL_FORCE       "1" ignores the once-a-day and hour checks (for a manual test run)
+  SOCIAL_ONLY        "bluesky" or "mastodon" posts to that platform only (e.g. testing a new account)
 """
 from __future__ import annotations
 
@@ -212,7 +213,10 @@ def post_mastodon(p):
     st, res = http("POST", f"{inst}/api/v1/statuses",
                    dict(auth, **{"Content-Type": "application/json", "Idempotency-Key": key}),
                    json.dumps({"status": text, "visibility": "public", "language": "en"}).encode())
-    return "posted" if st == 200 else f"failed ({st}: {str(res)[:200]})"
+    if st == 200:
+        print(f"Social Mastodon: {res.get('url')} (account {me.get('url')})", file=sys.stderr)
+        return "posted"
+    return f"failed ({st}: {str(res)[:200]})"
 
 
 def main():
@@ -233,7 +237,10 @@ def main():
         print("Social: nothing fresh to post.", file=sys.stderr)
         return
     ok = False
+    only = ENV("SOCIAL_ONLY").lower()
     for name, fn in (("Bluesky", post_bluesky), ("Mastodon", post_mastodon)):
+        if only and only != name.lower():
+            continue
         try:
             r = fn(p)
         except Exception as e:  # never fail the site build over a social post

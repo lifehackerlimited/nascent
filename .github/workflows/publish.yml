@@ -11,6 +11,10 @@ on:
         description: "Post today's signal to Bluesky/Mastodon now (ignores the once-a-day timing)"
         type: boolean
         default: false
+      social_only:
+        description: "With the box above: post only to this platform (bluesky or mastodon); blank for both"
+        type: string
+        default: ""
   push:
     branches: [main]
 
@@ -69,6 +73,7 @@ jobs:
           MASTODON_INSTANCE: ${{ vars.MASTODON_INSTANCE }}
           SOCIAL_POST_HOUR: ${{ vars.SOCIAL_POST_HOUR }}
           SOCIAL_FORCE: ${{ inputs.social_now && '1' || '' }}
+          SOCIAL_ONLY: ${{ inputs.social_only }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
