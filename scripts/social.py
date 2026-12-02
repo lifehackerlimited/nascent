@@ -9,7 +9,7 @@ data/state.json. Each platform is skipped unless its secrets are set, and a fail
 Secrets (GitHub Actions):
   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD                 Bluesky (use an app password, not the account password)
   MASTODON_TOKEN                                       Mastodon access token (Preferences > Development > New
-                                                       application, scopes read:accounts + write:statuses)
+                                                       application, scopes read:accounts, read:statuses, write:statuses)
 Optional env:
   MASTODON_INSTANCE  the account's server, default https://mastodon.social
   SOCIAL_POST_HOUR   hour (UTC) after which the daily post goes out, default 12

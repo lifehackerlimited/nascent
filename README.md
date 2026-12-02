@@ -44,7 +44,7 @@ Secrets go in **Settings → Secrets and variables → Actions → Secrets**. Th
 | `OPENALEX_API_KEY` | Reliable scholarly search (anonymous OpenAlex search is often throttled) |
 | `PRODUCTHUNT_TOKEN` | Product Hunt votes and topics (otherwise the public RSS feed) |
 | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Daily auto-post of the top signal to Bluesky (use an app password) |
-| `MASTODON_TOKEN` | Daily auto-post of the top signal to Mastodon (access token with `read:accounts` and `write:statuses`; set the variable `MASTODON_INSTANCE` if the account isn't on mastodon.social) |
+| `MASTODON_TOKEN` | Daily auto-post of the top signal to Mastodon (access token with `read:accounts`, `read:statuses` and `write:statuses`; set the variable `MASTODON_INSTANCE` if the account isn't on mastodon.social) |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` | The 16 Reddit communities. Reddit currently isn't issuing new keys to most accounts |
 
 Public settings (name, site address, company details, prices, Stripe payment links, Google Tag Manager ID, optional cookieless GoatCounter analytics) live in [`config.json`](config.json).
