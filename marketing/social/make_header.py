@@ -1,3 +1,4 @@
+"""Nascent social header (3:1). Usage: python3 make_header.py out.png [width]  (1500 Mastodon, 3000 Bluesky)"""
 import math, random, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 S = 2; W, H = 1500*S, 500*S
@@ -93,5 +94,6 @@ d.text((X, 208*S), 'Emerging tech before it hits the mainstream', font=demi, fil
 d.text((X, 258*S), 'Signals from research papers and code, before the news.', font=med, fill=MUTED)
 d.text((X, 306*S), 'nascent.today  ·  120+ sources  ·  refreshed hourly', font=mono, fill=TEAL)
 
-out = img.convert('RGB').resize((1500,500), Image.LANCZOS)
+OUT_W = int(sys.argv[2]) if len(sys.argv) > 2 else 1500  # 1500 for Mastodon, 3000 for Bluesky
+out = img.convert('RGB').resize((OUT_W, OUT_W // 3), Image.LANCZOS)
 out.save(sys.argv[1], optimize=True)
