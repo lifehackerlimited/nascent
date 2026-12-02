@@ -1,6 +1,8 @@
 # Nascent outreach: batch 2 (12 prospects)
 
-Ready to send from **info@betttech.co.uk**, the same way as batch 1. Every email is filled in. None of these organisations were in batch 1.
+**All 12 sent on 2 Dec 2026.** Follow-ups due **10 Dec** (once, same thread), then stop.
+
+Sent from **info@betttech.co.uk**, the same way as batch 1. Every email is filled in. None of these organisations were in batch 1.
 
 All addresses are public team inboxes or contact forms published by each organisation (checked 2 Dec 2026). No personal addresses are used.
 
@@ -13,18 +15,18 @@ All addresses are public team inboxes or contact forms published by each organis
 
 | # | Organisation | Group | Send to | Sent | Follow-up | Reply |
 |---|---|---|---|---|---|---|
-| 1 | Kent Science Park, Sittingbourne | Kent / science park | Contact form: kentsciencepark.com/contact (choose "Other") | | | |
-| 2 | Kent Invicta Chamber of Commerce | Kent / business network | info@kentinvictachamber.co.uk | | | |
-| 3 | Kent & Medway Growth Hub | Kent / business support | partner@kentandmedwaygrowthhub.org.uk | | | |
-| 4 | Growing Kent & Medway (NIAB, East Malling) | Kent / agri-tech R&D | contact@growingkentandmedway.com | | | |
-| 5 | University of Sussex (Innovation & Business Partnerships) | University | collaborate@sussex.ac.uk | | | |
-| 6 | Imperial College (Enterprise Division) | University | Contact form: enterprise.imperial.ac.uk/contact-us ("Partnerships and collaboration") | | | |
-| 7 | Medicines Discovery Catapult | R&D / innovation | info@md.catapult.org.uk | | | |
-| 8 | Semiconductor Catapult | R&D / innovation | enquiries@sc.catapult.org.uk | | | |
-| 9 | Connected Places Catapult | R&D / innovation | Contact form: cp.catapult.org.uk/contact | | | |
-| 10 | Harwell Campus | Science park | Contact form: harwellcampus.com/contact-us | | | |
-| 11 | Babraham Research Campus | Science park | info@babraham.co.uk | | | |
-| 12 | Nesta | Innovation foundation | information@nesta.org.uk | | | |
+| 1 | Kent Science Park, Sittingbourne | Kent / science park | Contact form: kentsciencepark.com/contact (choose "Other") | 2 Dec 2026 | due 10 Dec | |
+| 2 | Kent Invicta Chamber of Commerce | Kent / business network | info@kentinvictachamber.co.uk | 2 Dec 2026 | due 10 Dec | |
+| 3 | Kent & Medway Growth Hub | Kent / business support | partner@kentandmedwaygrowthhub.org.uk | 2 Dec 2026 | due 10 Dec | |
+| 4 | Growing Kent & Medway (NIAB, East Malling) | Kent / agri-tech R&D | contact@growingkentandmedway.com | 2 Dec 2026 | due 10 Dec | |
+| 5 | University of Sussex (Innovation & Business Partnerships) | University | collaborate@sussex.ac.uk | 2 Dec 2026 | due 10 Dec | |
+| 6 | Imperial College (Enterprise Division) | University | Contact form: enterprise.imperial.ac.uk/contact-us ("Partnerships and collaboration") | 2 Dec 2026 | due 10 Dec | |
+| 7 | Medicines Discovery Catapult | R&D / innovation | info@md.catapult.org.uk | 2 Dec 2026 | due 10 Dec | |
+| 8 | Semiconductor Catapult | R&D / innovation | enquiries@sc.catapult.org.uk | 2 Dec 2026 | due 10 Dec | |
+| 9 | Connected Places Catapult | R&D / innovation | Contact form: cp.catapult.org.uk/contact | 2 Dec 2026 | due 10 Dec | |
+| 10 | Harwell Campus | Science park | Contact form: harwellcampus.com/contact-us | 2 Dec 2026 | due 10 Dec | |
+| 11 | Babraham Research Campus | Science park | info@babraham.co.uk | 2 Dec 2026 | due 10 Dec | |
+| 12 | Nesta | Innovation foundation | information@nesta.org.uk | 2 Dec 2026 | due 10 Dec | |
 
 ---
 
