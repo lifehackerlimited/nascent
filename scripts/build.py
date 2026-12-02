@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
@@ -23,6 +23,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 CFG = json.load(open(os.path.join(ROOT, "config.json")))
 FEED_PATH = os.path.join(SITE, "data", "feed.json")
 FEED = json.load(open(FEED_PATH)) if os.path.exists(FEED_PATH) else {"items": [], "topics": {}, "sources": []}
+
+TITLES_PATH = os.path.join(ROOT, "seo-titles.json")
+# Approved title/description fixes, {"/topics/ai/": {"title": "...", "description": "..."}}; applied by page().
+TITLES = json.load(open(TITLES_PATH)) if os.path.exists(TITLES_PATH) else {}
+THIN_MIN_ITEMS, THIN_WINDOW_DAYS = 5, 30  # a topic needs this many stories in this window to be indexed
 
 E = html.escape
 NAME = CFG["site_name"]
@@ -122,6 +127,8 @@ def footer() -> str:
 
 
 def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scripts: tuple = ()) -> None:
+    ov = TITLES.get("/" + path.strip("/") + ("" if path.endswith(".html") or not path.strip("/") else "/")) or {}
+    title, desc = ov.get("title") or title, ov.get("description") or desc
     sc = "".join(f'\n  <script src="{ABS}assets/{s}" defer></script>' for s in ("pages.js",) + tuple(scripts))
     doc = f"""<!doctype html>
 <html lang="en">
@@ -436,6 +443,18 @@ def ranked(items):
     return sorted(items, key=lambda i: ((i.get("heat") or 0) + 25 * (i.get("coverage", 1) - 1), i.get("published", "")), reverse=True)
 
 
+def topic_is_thin(its: list) -> bool:
+    """Fewer than THIN_MIN_ITEMS stories published in the last THIN_WINDOW_DAYS days."""
+    cutoff = (NOW - timedelta(days=THIN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return sum(1 for i in its if i.get("published", "") >= cutoff) < THIN_MIN_ITEMS
+
+
+def indexable_topics() -> list:
+    items = FEED.get("items", [])
+    return [k for k in FEED.get("topics", {})
+            if (its := [i for i in items if k in (i.get("topics") or [])]) and not topic_is_thin(its)]
+
+
 def build_topics():
     topics = FEED.get("topics", {})
     items = FEED.get("items", [])
@@ -446,17 +465,19 @@ def build_topics():
             continue
         cards.append(f'<a class="topic-card" href="{ABS}topics/{k}/"><span>{E(label)}</span><b>{len(its)}</b></a>')
         top = ranked(its)[:40]
+        n_src = len({i["sourceId"] for i in its})
         body = f"""    <section class="page-hero">
       <p class="eyebrow"><a href="{ABS}topics/">Topics</a></p>
       <h1>{E(label)}</h1>
-      <p class="lede">The latest {E(label)} research, news, projects and launches from {len({i["sourceId"] for i in its})} sources, ranked by engagement and coverage. Updated {E(fmt_date(FEED.get("generated", "")))}.</p>
+      <p class="lede">{E(label)} on {E(NAME)}: {len(its)} stories from {n_src} public sources, ranked by engagement and coverage and updated {E(fmt_date(FEED.get("generated", "")))}.</p>
       <div class="btn-row"><a class="btn btn-primary" href="{ABS}#topic={k}">Open the live {E(label)} feed</a><a class="btn" href="{ABS}topics/{k}/feed.xml">RSS feed</a></div>
     </section>
     <section class="list topic-list-static">
 {chr(10).join(story(i) for i in top)}
     </section>"""
-        page(f"topics/{k}/", f"{label}: latest emerging-tech news & research — {NAME}",
-             f"Latest {label} research papers, news, open-source projects and launches, collected from {len({i['sourceId'] for i in its})} public sources.", body)
+        page(f"topics/{k}/", f"{label} news and research, updated daily | {NAME}",
+             f"Latest {label} research papers, news, open-source projects and launches, collected from {n_src} public sources.", body,
+             noindex=topic_is_thin(its))
         atom(f"topics/{k}/feed.xml", f"{NAME} — {label}", sorted(its, key=lambda i: i["published"], reverse=True)[:50])
     body = f"""    <section class="page-hero">
       <p class="eyebrow">Topics</p>
@@ -656,7 +677,7 @@ def build_404():
 def build_meta_files():
     paths = ["", "topics/", "pricing/", "privacy/", "terms/", "contact/"]
     paths += ["signals/"] + [f"signals/{h['slug']}/" for h in SIGNALS]
-    paths += [f"topics/{k}/" for k in FEED.get("topics", {}) if any(k in (i.get("topics") or []) for i in FEED.get("items", []))]
+    paths += [f"topics/{k}/" for k in indexable_topics()]  # thin topics are noindex, so keep them out of the sitemap
     day = NOW.strftime("%Y-%m-%d")
     urls = "\n".join(f"  <url><loc>{E(BASE)}/{p}</loc><lastmod>{day}</lastmod></url>" for p in paths)
     with open(os.path.join(SITE, "sitemap.xml"), "w") as f:
