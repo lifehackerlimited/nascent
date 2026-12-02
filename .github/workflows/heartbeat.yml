@@ -1,0 +1,38 @@
+name: Refresh heartbeat
+
+# GitHub's scheduler skips most "schedule" runs on this repository, so the site refresh is driven by this loop
+# instead: each heartbeat starts "Collect & publish", waits about an hour, then starts the next heartbeat.
+# workflow_dispatch events made with GITHUB_TOKEN do start new runs (GitHub's documented exception).
+#
+# Only one heartbeat can exist at a time: a new one cancels any that is still waiting (cancel-in-progress).
+# The cron below is only a backup that restarts the loop if it ever breaks.
+# To stop the loop: disable this workflow in the repository's Actions tab.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  actions: write   # to start workflow runs
+  contents: read
+
+concurrency:
+  group: heartbeat
+  cancel-in-progress: true
+
+jobs:
+  beat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start a site refresh
+        run: gh workflow run publish.yml -R "$GITHUB_REPOSITORY" --ref main
+      - name: Wait about an hour
+        run: sleep 3300
+      - name: Start the next heartbeat
+        # Not when this run was cancelled: a newer heartbeat has taken over, and starting another would loop.
+        if: ${{ !cancelled() }}
+        run: gh workflow run heartbeat.yml -R "$GITHUB_REPOSITORY" --ref main

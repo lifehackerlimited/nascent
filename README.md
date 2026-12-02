@@ -133,3 +133,7 @@ Every term that becomes a Nascent signal gets a permanent page at `/signals/<slu
 
 `scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky and X has secrets set. It picks the strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page with UTM tags. To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
 
+## Refresh schedule
+
+GitHub's scheduler skips most `schedule` runs on this repository, so `.github/workflows/heartbeat.yml` drives the refresh: each heartbeat starts *Collect & publish*, waits about an hour, then starts the next heartbeat. Only one heartbeat runs at a time; a backup cron restarts the loop every 6 hours if it ever stops. To pause refreshes, disable the *Refresh heartbeat* workflow in the Actions tab.
+
