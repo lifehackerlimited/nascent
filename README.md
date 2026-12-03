@@ -45,6 +45,7 @@ Secrets go in **Settings → Secrets and variables → Actions → Secrets**. Th
 | `PRODUCTHUNT_TOKEN` | Product Hunt votes and topics (otherwise the public RSS feed) |
 | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Daily auto-post of the top signal to Bluesky (use an app password) |
 | `MASTODON_TOKEN` | Daily auto-post of the top signal to Mastodon (access token with `read:accounts`, `read:statuses` and `write:statuses`; set the variable `MASTODON_INSTANCE` if the account isn't on mastodon.social) |
+| `THREADS_ACCESS_TOKEN`, `THREADS_SECRET_WRITER` | Daily auto-post of the top signal to Threads, and the key that lets the token renew itself. See [Threads setup](#threads-setup) |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` | The 16 Reddit communities. Reddit currently isn't issuing new keys to most accounts |
 
 Public settings (name, site address, company details, prices, Stripe payment links, Google Tag Manager ID, optional cookieless GoatCounter analytics) live in [`config.json`](config.json).
@@ -131,7 +132,28 @@ MIT. Nascent is built on MCT (Media Collection Tool). Articles remain the proper
 
 Every term that becomes a Nascent signal gets a permanent page at `/signals/<slug>/` (listed at `/signals/` and in the sitemap). The history is kept in `data/signals.json` for 180 days, and Claude writes a one-sentence explainer for each new signal.
 
-`scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky and Mastodon has secrets set. It picks the strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page with UTM tags. To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
+`scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky, Mastodon and Threads has secrets set. It picks the strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page with UTM tags. To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
+
+Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts for the link first. On Threads the post is just the headline and the link (with a link preview card), trimmed to Threads' 500-character limit.
+
+### Threads setup
+
+Uses Meta's official Threads API. The app stays in development mode, which is fine: it only ever posts for its own tester, the Nascent account, so it doesn't need Meta's app review.
+
+1. **Threads account.** Make sure Nascent's Threads profile exists (it hangs off an Instagram account) and is **public**. Meta only extends a token's 90-day permission grant on refresh for public profiles.
+2. **Create the app.** At [developers.facebook.com/apps](https://developers.facebook.com/apps) choose **Create app**, name it e.g. *Nascent poster*, and pick the use case **Access the Threads API**. No business portfolio is needed.
+3. **Permissions.** Under **Use cases → Access the Threads API → Customize → Permissions**, add `threads_content_publish` (`threads_basic` is already there). If **Settings** asks for callback URLs (redirect, uninstall, delete), put `https://nascent.today/` in all three.
+4. **Make the Nascent account a tester.** Under **App roles → Roles → Add people**, choose **Threads Tester** and enter Nascent's Threads username. Then, signed in to Threads as Nascent, accept the invite at **threads.com → Settings → Account → Website permissions → Invites**.
+5. **Get a long-lived token.** Under **Use cases → Access the Threads API → Settings → User Token Generator**, click **Generate access token** next to the Nascent tester and approve. That gives a 60-day token. *(If you got a token another way, for example the OAuth login link, it's a 1-hour token. Exchange it for a 60-day one with your **Threads app secret** from **App settings → Basic**:*
+   `curl -s "https://graph.threads.com/access_token?grant_type=th_exchange_token&client_secret=APP_SECRET&access_token=SHORT_TOKEN"`*.)*
+   Check it points at the right account (this only reads, it doesn't post):
+   ```bash
+   read -rs T && curl -s "https://graph.threads.com/v1.0/me?fields=id,username&access_token=$T"; unset T
+   ```
+6. **Save it as a secret.** `gh secret set THREADS_ACCESS_TOKEN --repo lifehackerlimited/nascent`, then paste the token when it asks. It never goes in a file.
+7. **Let it renew itself.** Tokens last 60 days. `.github/workflows/threads-token.yml` refreshes it on the 1st and 15th of each month and saves the new one over the secret. GitHub's built-in token can't write secrets, so make a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to **only** `lifehackerlimited/nascent`, permission **Secrets: Read and write** and nothing else, with the longest expiry allowed. Then run `gh secret set THREADS_SECRET_WRITER --repo lifehackerlimited/nascent` and paste it. Set a reminder to replace it before it expires.
+8. **Check the refresh** a day or more after step 5 (Meta won't refresh a token less than 24 hours old): **Actions → Refresh Threads token → Run workflow**. It should say *Threads token refreshed*. If a scheduled refresh fails, GitHub emails you, and the token still has weeks left, so there's time to fix it. If it ever does lapse, Threads posts log `login failed` and are skipped until you repeat steps 5–6. Nothing else is affected.
+9. **First post.** Run **Collect & publish** manually with **Post today's signal now** ticked and `threads` in the platform box, so it posts to Threads only.
 
 ## Refresh schedule
 
