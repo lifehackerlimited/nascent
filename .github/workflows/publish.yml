@@ -8,11 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       social_now:
-        description: "Post today's signal to Bluesky/Mastodon now (ignores the once-a-day timing)"
+        description: "Post today's signal to Bluesky/Mastodon/Threads now (ignores the once-a-day timing)"
         type: boolean
         default: false
       social_only:
-        description: "With the box above: post only to this platform (bluesky or mastodon); blank for both"
+        description: "With the box above: post only to this platform (bluesky, mastodon or threads); blank for both"
         type: string
         default: ""
   push:
@@ -64,13 +64,14 @@ jobs:
           ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
       - name: Build pages
         run: python scripts/build.py
-      - name: Post the daily signal to Bluesky / Mastodon (optional)
+      - name: Post the daily signal to Bluesky / Mastodon / Threads (optional)
         run: python scripts/social.py
         env:
           BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
           BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
           MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
           MASTODON_INSTANCE: ${{ vars.MASTODON_INSTANCE }}
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
           SOCIAL_POST_HOUR: ${{ vars.SOCIAL_POST_HOUR }}
           SOCIAL_FORCE: ${{ inputs.social_now && '1' || '' }}
           SOCIAL_ONLY: ${{ inputs.social_only }}

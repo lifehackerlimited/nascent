@@ -10,12 +10,15 @@ Secrets (GitHub Actions):
   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD                 Bluesky (use an app password, not the account password)
   MASTODON_TOKEN                                       Mastodon access token (Preferences > Development > New
                                                        application, scopes read:accounts, read:statuses, write:statuses)
+  THREADS_ACCESS_TOKEN                                 Threads long-lived user access token (threads_basic +
+                                                       threads_content_publish); lasts 60 days, refreshed by
+                                                       .github/workflows/threads-token.yml (see README)
 Optional env:
   MASTODON_INSTANCE  the account's server, default https://mastodon.social
   SOCIAL_POST_HOUR   hour (UTC) after which the daily post goes out, default 12
   SOCIAL_DRY_RUN     "1" prints the posts instead of sending them
   SOCIAL_FORCE       "1" ignores the once-a-day and hour checks (for a manual test run)
-  SOCIAL_ONLY        "bluesky" or "mastodon" posts to that platform only (e.g. testing a new account)
+  SOCIAL_ONLY        "bluesky", "mastodon" or "threads" posts to that platform only (e.g. testing a new account)
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -219,6 +223,63 @@ def post_mastodon(p):
     return f"failed ({st}: {str(res)[:200]})"
 
 
+# ------------------------------------------------------------------ Threads
+THREADS_API = "https://graph.threads.com/v1.0"
+THREADS_LIMIT = 500  # characters; Threads counts emoji as their UTF-8 bytes, so we count every character that way
+
+
+def threads_text(p):
+    """Headline + link, the headline trimmed (by UTF-8 bytes, to be safe) so the post fits in 500."""
+    link = p["link"]
+    room = THREADS_LIMIT - 2 - len(link.encode("utf-8"))
+    head = p["headline"].strip()
+    if len(head.encode("utf-8")) > room:
+        while head and len((head + "…").encode("utf-8")) > room:
+            head = head[:-1]
+        head = head.rstrip() + "…" if head else ""
+    return (head + "\n\n" + link) if head else link
+
+
+def post_threads(p):
+    token = ENV("THREADS_ACCESS_TOKEN")
+    if not token:
+        return "skipped (no THREADS_ACCESS_TOKEN)"
+    p = dict(p, link=utm(p["url"], "threads"))
+    text = threads_text(p)
+    if DRY:
+        return "dry run:\n" + text
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    enc = lambda d: urllib.parse.urlencode(dict(d, access_token=token)).encode()
+    qs = lambda d: urllib.parse.urlencode(dict(d, access_token=token))
+    st, me = http("GET", f"{THREADS_API}/me?{qs({'fields': 'id,username'})}")
+    if st != 200 or not isinstance(me, dict) or not me.get("id"):
+        return f"login failed ({st})"
+    # Don't double-post if the last run posted but its state didn't get published.
+    st, recent = http("GET", f"{THREADS_API}/me/threads?{qs({'fields': 'id,text,link_attachment_url', 'limit': 10})}")
+    if st == 200 and isinstance(recent, dict):
+        for t in recent.get("data", []):
+            if p["url"] in (t.get("text") or "") or (t.get("link_attachment_url") or "").split("?")[0] == p["url"]:
+                return "already posted"
+    st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form,
+                   enc({"media_type": "TEXT", "text": text, "link_attachment": p["link"]}))
+    if st != 200 or not isinstance(box, dict) or not box.get("id"):
+        return f"failed ({st}: {str(box)[:200]})"
+    # Text containers are usually ready at once; Meta suggests waiting before publishing, so check the status briefly.
+    for _ in range(6):
+        st, s = http("GET", f"{THREADS_API}/{box['id']}?{qs({'fields': 'status,error_message'})}")
+        status = (s or {}).get("status") if isinstance(s, dict) else None
+        if status == "FINISHED":
+            break
+        if status in ("ERROR", "EXPIRED"):
+            return f"failed (container {status}: {(s or {}).get('error_message', '')})"
+        time.sleep(5)
+    st, res = http("POST", f"{THREADS_API}/{me['id']}/threads_publish", form, enc({"creation_id": box["id"]}))
+    if st == 200 and isinstance(res, dict) and res.get("id"):
+        print(f"Social Threads: post {res['id']} (account @{me.get('username', '?')})", file=sys.stderr)
+        return "posted"
+    return f"failed ({st}: {str(res)[:200]})"
+
+
 def main():
     state = load("state.json", {})
     social = state.setdefault("social", {})
@@ -229,7 +290,7 @@ def main():
         if NOW.hour < int(ENV("SOCIAL_POST_HOUR") or 12):
             print("Social: not posting time yet.", file=sys.stderr)
             return
-    if not (ENV("BLUESKY_HANDLE") or ENV("MASTODON_TOKEN")) and not DRY:
+    if not (ENV("BLUESKY_HANDLE") or ENV("MASTODON_TOKEN") or ENV("THREADS_ACCESS_TOKEN")) and not DRY:
         print("Social: no accounts configured, skipping.", file=sys.stderr)
         return
     p = pick(social)
@@ -238,7 +299,7 @@ def main():
         return
     ok = False
     only = ENV("SOCIAL_ONLY").lower()
-    for name, fn in (("Bluesky", post_bluesky), ("Mastodon", post_mastodon)):
+    for name, fn in (("Bluesky", post_bluesky), ("Mastodon", post_mastodon), ("Threads", post_threads)):
         if only and only != name.lower():
             continue
         try:
