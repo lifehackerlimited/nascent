@@ -224,7 +224,7 @@ historical history mystery mysteries secret secrets""".split())
 ESTABLISHED = set("""github gitlab openai anthropic deepmind google alphabet microsoft apple meta facebook amazon aws nvidia
 intel amd tesla spacex nasa esa jaxa isro starship starlink chatgpt claude gemini copilot grok xai youtube tiktok
 linkedin reddit wikipedia huggingface hugging face samsung huawei tsmc arm qualcomm ibm oracle netflix uber
-openai's stackoverflow iphone ipad android windows linux macos ios crowdstrike cloudflare""".split()) | {
+openai's stackoverflow iphone ipad android windows linux macos ios crowdstrike cloudflare covid covid-19 coronavirus pandemic""".split()) | {
     "elon musk", "sam altman", "jensen huang", "sundar pichai", "satya nadella", "mark zuckerberg", "tim cook",
     "dario amodei", "demis hassabis", "climate change", "global warming", "artificial intelligence", "hugging face",
     "united states", "white house", "silicon valley", "supreme court", "european union", "data centers",

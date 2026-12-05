@@ -20,7 +20,7 @@ TOKEN = "TEST-THREADS-TOKEN"
 POST = {
     "key": "solid-state-batteries",
     "headline": "Early signal: Solid-state batteries",
-    "body": "A body that Threads leaves out.",
+    "body": "A short description.",
     "detail": "Spotted across 4 independent source groups.",
     "url": "https://nascent.today/signals/solid-state-batteries/",
     "card_title": "t", "card_desc": "d", "tags": "#X",
@@ -80,7 +80,7 @@ class ThreadsTests(unittest.TestCase):
         self.assertTrue(result.startswith("skipped"))
         self.assertEqual(fake.calls, [])
 
-    def test_posts_headline_and_link(self):
+    def test_posts_context_and_link(self):
         fake = FakeThreads()
         result, log = self.run_with(fake)
         self.assertEqual(result, "posted")
@@ -89,7 +89,8 @@ class ThreadsTests(unittest.TestCase):
         self.assertEqual(create["form"]["media_type"], "TEXT")
         text = create["form"]["text"]
         link = "https://nascent.today/signals/solid-state-batteries/?utm_source=threads&utm_medium=social&utm_campaign=daily"
-        self.assertEqual(text, "Early signal: Solid-state batteries\n\n" + link)
+        self.assertEqual(text, "Early signal: Solid-state batteries\n\nA short description.\n\n"
+                         "Spotted across 4 independent source groups.\n\n#X\n\n" + link)
         self.assertEqual(create["form"]["link_attachment"], link)
         self.assertNotIn("body that Threads leaves out", text)
         self.assertTrue(publish["path"].endswith("/1789/threads_publish"))
@@ -172,6 +173,23 @@ class ThreadsTextTests(unittest.TestCase):
     def test_short_headline_untouched(self):
         p = {"headline": "Hello", "link": "https://nascent.today/"}
         self.assertEqual(social.threads_text(p), "Hello\n\nhttps://nascent.today/")
+
+
+    def test_includes_context_and_one_tag(self):
+        p = {"headline": "Early signal: X", "body": "What X is.", "detail": "Spotted across 4 source groups.",
+             "tags": "#X #EmergingTech", "link": "https://nascent.today/signals/x/"}
+        self.assertEqual(social.threads_text(p), "Early signal: X\n\nWhat X is.\n\nSpotted across 4 source groups."
+                         "\n\n#X\n\nhttps://nascent.today/signals/x/")
+
+    def test_long_body_trimmed_headline_kept(self):
+        p = {"headline": "Early signal: X", "body": "word " * 200, "detail": "Spotted.", "tags": "#X",
+             "link": "https://nascent.today/signals/x/"}
+        text = social.threads_text(p)
+        self.assertLessEqual(len(text.encode("utf-8")), 500)
+        self.assertTrue(text.startswith("Early signal: X\n\nword"))
+        self.assertIn("…", text)
+        self.assertNotIn("#X", text)
+        self.assertTrue(text.endswith(p["link"]))
 
 
 class MainTests(unittest.TestCase):

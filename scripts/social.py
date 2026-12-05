@@ -229,15 +229,35 @@ THREADS_LIMIT = 500  # characters; Threads counts emoji as their UTF-8 bytes, so
 
 
 def threads_text(p):
-    """Headline + link, the headline trimmed (by UTF-8 bytes, to be safe) so the post fits in 500."""
+    """Headline, description, source line and one topic tag, then the link, fitted into 500 (counted as UTF-8 bytes).
+
+    Threads turns only the first hashtag into a topic, so just the first tag is kept. When space runs out the
+    tag goes first, then the source line, then the description is cut with an ellipsis, then the headline.
+    """
     link = p["link"]
     room = THREADS_LIMIT - 2 - len(link.encode("utf-8"))
-    head = p["headline"].strip()
-    if len(head.encode("utf-8")) > room:
-        while head and len((head + "…").encode("utf-8")) > room:
-            head = head[:-1]
-        head = head.rstrip() + "…" if head else ""
-    return (head + "\n\n" + link) if head else link
+    size = lambda t: len(t.encode("utf-8"))
+    cut = lambda t, n: (lambda x: x.rstrip() + "…" if x else "")(_trim_bytes(t, n - size("…"))) if size(t) > n else t
+    tag = (p.get("tags") or "").split()[:1]
+    parts = [(p.get("headline") or "").strip(), (p.get("body") or "").strip(), (p.get("detail") or "").strip(),
+             tag[0] if tag else ""]
+    join = lambda xs: "\n\n".join(x for x in xs if x)
+    for drop in (3, 2):
+        if size(join(parts)) <= room:
+            break
+        parts[drop] = ""
+    if size(join(parts)) > room and parts[1]:
+        parts[1] = cut(parts[1], room - size(join([parts[0], "x"])) + 1)
+    if size(join(parts)) > room:
+        parts = [cut(parts[0], room), ""]
+    text = join(parts)
+    return (text + "\n\n" + link) if text else link
+
+
+def _trim_bytes(t, n):
+    while t and len(t.encode("utf-8")) > n:
+        t = t[:-1]
+    return t
 
 
 def post_threads(p):
