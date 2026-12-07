@@ -43,6 +43,7 @@ Secrets go in **Settings → Secrets and variables → Actions → Secrets**. Th
 | `ARCHIVE_KEY` | The private 180-day archive for Team plans. Any long random string: `openssl rand -hex 32 \| gh secret set ARCHIVE_KEY` |
 | `OPENALEX_API_KEY` | Reliable scholarly search (anonymous OpenAlex search is often throttled) |
 | `PRODUCTHUNT_TOKEN` | Product Hunt votes and topics (otherwise the public RSS feed) |
+| `FOLLOW_EXPORT_KEY` + variable `RISING_DIGEST` | The free weekly "what rose this week" email for people who follow a topic (see [Follow a topic by email](#follow-a-topic-by-email)). Off until `RISING_DIGEST` is `dry-run` or `send` |
 | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Daily auto-post of the top signal to Bluesky (use an app password) |
 | `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET` | Daily auto-post of the top signal to X (OAuth 1.0a keys with read and write access) |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` | The 16 Reddit communities. Reddit currently isn't issuing new keys to most accounts |
@@ -56,6 +57,8 @@ collect.py   fetch ~140 sources → language filter, paywall badges, merge dupli
              archive (30 days public, 180 days private for Team), Nascent signals
 summarize.py optional Claude "why it matters" + daily brief (cached; each story summarised once)
 digest.py    team-api: private Team feeds · daily: email digests (subscribers read from Stripe)
+rising.py    free weekly "what rose this week" email for people who follow a topic (off by default)
+worker/      follow-a-topic endpoint: double opt-in list on Cloudflare Workers + D1 (not deployed by CI)
 build.py     pricing, account, legal, topic pages, Atom feeds, sitemap, PWA manifest
 ```
 
@@ -116,7 +119,7 @@ docs = [f"{i['title']}\n{i['summary']}\n{i['url']}" for i in feed["items"]]
 
 ## Security model
 
-- **No attack surface you own.** Static files on GitHub's CDN; nothing to log into, no API, no database.
+- **No attack surface you own.** Static files on GitHub's CDN; nothing to log into, no API, no database. The one exception is optional: if you switch on [Follow a topic by email](#follow-a-topic-by-email), a small Cloudflare Worker holds the list of followers' email addresses.
 - **Strict Content-Security-Policy**: only same-origin scripts, styles and data, plus Google Tag Manager/Analytics hosts when `analytics.gtm` is set. No inline script. Nothing is requested from Google until the visitor accepts the cookie banner (`site/assets/consent.js`).
 - **Untrusted content is never rendered as HTML.** The collector strips markup to plain text; the front end uses `textContent` only, and allows only `http(s)` links, opened with `noopener noreferrer nofollow`.
 - **Hardened collector**: https-only sources, per-host rate limits (honours arXiv's 3-second rule), 20 s timeouts, 5 MB response cap, XML DTD/entity rejection, per-source failure isolation, and it refuses to publish an empty feed.
@@ -133,3 +136,43 @@ Every term that becomes a Nascent signal gets a permanent page at `/signals/<slu
 
 `scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky and X has secrets set. It picks the strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page with UTM tags. To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
 
+## Follow a topic by email
+
+Readers need no account, so this is the way to hear from them again: a one-field form, "Email me when *X* signals rise", on every signal page, topic page and the signals index. It is **switched off** until you do the steps below; until then no form appears and nothing about the site changes.
+
+How it works:
+
+- **Double opt-in.** The form sends the address to a small endpoint ([`worker/`](worker/), a Cloudflare Worker with a D1 database, both on Cloudflare's free plan). It emails a confirmation link through Resend. Nobody is on the list until they click it; addresses that never confirm are deleted after 7 days.
+- **One-click unsubscribe** in every email (link and `List-Unsubscribe` header). Unsubscribing deletes the row.
+- **Stored:** email, followed topics, timestamps, and the confirm and unsubscribe tokens. Nothing else ([`worker/schema.sql`](worker/schema.sql)).
+- **Weekly email.** [`scripts/rising.py`](scripts/rising.py) builds "what rose this week" from `data/signals.json`: what each follower follows first, then the week's top risers, each linking to its signal page, with one line about the Team plan. It runs from [`.github/workflows/rising.yml`](.github/workflows/rising.yml) on Fridays.
+
+Preview the weekly email locally (made-up followers, sends nothing, needs no keys):
+
+```bash
+python3 scripts/rising.py preview    # writes digest-preview/rising-*.html; open them in a browser
+```
+
+Tests (standard library and Node only, nothing to install):
+
+```bash
+python3 -m unittest discover -s tests -v     # weekly email selection, the job's off/dry-run/send switch, built pages
+cd worker && node --test test/               # tokens, opt-in, unsubscribe, the HTTP endpoint (Node 22.13+)
+```
+
+### Switching it on
+
+1. **Resend:** verify a sending domain and choose a sender, e.g. `Nascent <signals@nascent.today>`.
+2. **Deploy the endpoint** (once, from `worker/`, with a free Cloudflare account):
+   ```bash
+   npx wrangler d1 create nascent-follow            # copy the database_id it prints into wrangler.toml
+   npx wrangler d1 execute nascent-follow --remote --file schema.sql
+   npx wrangler secret put RESEND_API_KEY
+   npx wrangler secret put EXPORT_KEY               # any long random string, e.g. from: openssl rand -hex 32
+   npx wrangler deploy                              # prints the endpoint address
+   ```
+   In `wrangler.toml` set `FOLLOW_FROM` to the sender. Leave `FOLLOW_SEND = "off"` for a first test: the endpoint accepts sign-ups but only logs "would send". Set it to `"on"` and deploy again to send real confirmation emails.
+3. **Show the form:** put the endpoint address in `config.json` → `follow.endpoint` and push. The next publish adds the form to the pages and allows the browser to contact that one address (Content-Security-Policy `connect-src`).
+4. **Weekly email:** add the secret `FOLLOW_EXPORT_KEY` (the same value as `EXPORT_KEY`) and the variable `RISING_DIGEST` = `dry-run`. Run *Weekly rising signals email* by hand and read the log: it prints how many followers and emails it built and sends nothing. When that looks right, set `RISING_DIGEST` = `send`. Optional variable `RISING_FROM` sets a different sender from `DIGEST_FROM`.
+
+To switch it off again: set `RISING_DIGEST` to `off` (stops the weekly email), empty `follow.endpoint` (removes the forms), and set `FOLLOW_SEND = "off"` (stops confirmation emails).
