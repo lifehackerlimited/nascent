@@ -309,11 +309,19 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
             "term": t, "score": sc, "first_seen": seen,
             "stages": {s: sum(STAGE.get(a["k"], "news") == s for a in docs) for s in ("paper", "code", "talk", "news")},
             "sources": len(fams), "mentions": len(docs), "mainstream": len(main) > 0,
+            "topics": signal_topics(docs),
             "items": [{"id": a["id"], "t": a["t"], "u": a["u"], "s": a["s"], "k": a["k"], "p": a["p"]} for a in docs_sorted[-6:]][::-1],
         })
         if len(picked) >= limit:
             break
     return picked
+
+
+def signal_topics(docs: list) -> list:
+    """Up to two site topics (ai, quantum, ...) that at least a third of a signal's stories are tagged with.
+    Lets people who follow a topic by email hear about its signals (scripts/rising.py)."""
+    counts = Counter(t for a in docs for t in a.get("tp", []))
+    return [t for t, c in counts.most_common(2) if c * 3 >= len(docs)]
 
 
 def update_first_seen(first_seen: dict, archive: list) -> dict:
@@ -347,7 +355,7 @@ def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> li
         h.update({
             "term": s["term"], "last_flagged": today, "score": s["score"], "first_seen": s.get("first_seen"),
             "stages": s.get("stages", {}), "sources": s.get("sources", 0), "mentions": s.get("mentions", 0),
-            "mainstream": s.get("mainstream", False),
+            "mainstream": s.get("mainstream", False), "topics": s.get("topics", h.get("topics", [])),
         })
         h["peak"] = max(h.get("peak", 0), s["score"])
         days = dict(h.get("history", []))

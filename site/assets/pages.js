@@ -15,6 +15,19 @@
     try { localStorage.setItem(KEYS.theme, next); } catch { /* ignore */ }
   });
 
+  // Signal pages: copy the page link for sharing.
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-copy]");
+    if (!b) return;
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy);
+      b.textContent = "Link copied";
+    } catch {
+      b.textContent = "Copy failed";
+    }
+    setTimeout(() => { b.textContent = "Copy link"; }, 2000);
+  });
+
   // Pricing: monthly / yearly toggle for Pro.
   const toggle = $(".billing-toggle");
   if (toggle) {

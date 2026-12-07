@@ -33,6 +33,10 @@
     "team": "https://buy.stripe.com/eVq28rfWe2FU5X7eK9d3i05",
     "portal": "https://billing.stripe.com/p/login/4gM4gz6lE80egBLdG5d3i01"
   },
+  "follow": {
+    "_readme": "Follow a topic by email. Leave endpoint empty to keep the follow forms off the site. Set it to the address of the deployed worker/ (see README) to switch them on.",
+    "endpoint": ""
+  },
   "founder_code": "FOUNDER",
   "institution_pilot": {
     "code": "PILOT",

@@ -419,3 +419,23 @@ button.badge:hover { color: var(--text); border-color: var(--line-strong); }
 .inst-list li { padding: 14px 16px; border-radius: 12px; background: var(--surface-2); font-size: 14.5px; line-height: 1.5; }
 .inst-list b { display: block; margin-bottom: 2px; }
 @media (max-width: 760px) { .institutions { grid-template-columns: 1fr; padding: 22px; } }
+
+/* ---------- follow a topic by email + sharing (signal and topic pages) ---------- */
+.follow { max-width: 520px; margin: 4px 0 6px; padding: 16px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.follow > label { display: block; font-size: 15px; margin-bottom: 10px; }
+.follow-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.follow-row input { flex: 1 1 220px; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--text); font: inherit; font-size: 15px; }
+.follow-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.follow-row .btn[disabled] { opacity: .6; cursor: progress; }
+.follow-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.follow-note { margin: 10px 0 0; font-size: 12.5px; color: var(--faint); }
+.follow-note a { color: inherit; }
+.follow-status { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+.follow-status.is-ok { color: var(--k-solution); font-weight: 500; }
+.follow-status.is-error { color: var(--k-discussion); }
+.signal-follow { display: inline-block; margin: 10px 8px 0; font: 500 12px var(--mono); color: var(--accent); }
+.signal-topics { margin: 0 0 16px; font-size: 13.5px; color: var(--faint); }
+.signal-topics a { color: var(--accent); margin-left: 6px; }
+.share { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 20px 0 0; font: 12px var(--mono); color: var(--faint); }
+.share a, .share-copy { color: var(--muted); font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.share a:hover, .share-copy:hover { color: var(--text); }
