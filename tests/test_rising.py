@@ -1,4 +1,5 @@
-"""Tests for the weekly "what rose this week" email (scripts/rising.py).
+"""Tests for the one free weekly email (scripts/rising.py): what rose this week plus the week's top stories, sent once
+to free digest subscribers and followers alike.
 Run: python3 -m unittest discover -s tests -v      (standard library only; nothing is fetched or sent)"""
 import json
 import os
@@ -10,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import rising  # noqa: E402
 
-TODAY = date(2027, 1, 8)  # a Friday; the week is 2-8 January
+TODAY = date(2027, 1, 8)  # the week is 2-8 January
 
 
 def sig(slug, points, **extra):
@@ -28,6 +29,22 @@ HISTORY = [
     sig("small-rise", [("2027-01-01", 40), ("2027-01-08", 43)]),
 ]
 ENDPOINT = "https://follow.example.com"
+
+
+PORTAL = rising.portal_url()
+FEED = {"items": [
+    {"id": "s1", "title": "Big story", "url": "https://example.org/big", "source": "arXiv", "kind": "research",
+     "published": "2027-01-06T09:00:00Z", "summary": "Why it matters.", "coverage": 4, "heat": 90},
+    {"id": "s2", "title": "Small story", "url": "https://example.org/small", "source": "Lobsters", "kind": "discussion",
+     "published": "2027-01-07T09:00:00Z", "summary": "Also this.", "coverage": 1, "heat": 10},
+    {"id": "s3", "title": "Old story", "url": "https://example.org/old", "source": "Lobsters", "kind": "discussion",
+     "published": "2026-12-20T09:00:00Z", "summary": "Too old.", "coverage": 9, "heat": 99},
+]}
+ARCHIVE = [{"id": "a1", "t": "Archived story", "u": "https://example.org/arch", "s": "HN", "k": "discussion",
+            "p": "2027-01-03T09:00:00Z", "sm": "From the archive.", "cv": 2},
+           {"id": "s2", "t": "Small story (archive copy)", "u": "https://example.org/small", "s": "Lobsters", "k": "discussion",
+            "p": "2027-01-07T09:00:00Z"}]
+STORIES = rising.top_stories(FEED, ARCHIVE, TODAY)
 
 
 def follower(email, *topics):
@@ -115,6 +132,12 @@ class Selection(unittest.TestCase):
         self.assertEqual(rising.build_messages([follower("a@example.com", "all")], quiet, TODAY), [])
         self.assertEqual(rising.build_messages([follower("a@example.com", "all")], [], TODAY), [])
 
+    def test_a_quiet_week_for_signals_still_carries_the_top_stories(self):
+        msgs = rising.build_messages([follower("a@example.com", "all")], [], TODAY, STORIES)
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0]["subject"], "Nascent weekly: Big story")
+        self.assertIn("Top stories", msgs[0]["html"])
+
 
 class Email(unittest.TestCase):
     def setUp(self):
@@ -142,17 +165,17 @@ class Email(unittest.TestCase):
         self.assertIn("Because you follow them", self.ada["html"])
         self.assertLess(self.ada["html"].index("Because you follow them"), self.ada["html"].index("Also rising"))
         self.assertNotIn("Because you follow them", self.zed["html"])
-        self.assertIn("Rising this week", self.zed["html"])
+        self.assertIn("What rose this week", self.zed["html"])
 
-    def test_the_footer_points_to_the_team_plan(self):
+    def test_one_line_about_the_paid_plans(self):
         for m in self.msgs:
             self.assertIn("Team plan", m["html"])
             self.assertIn(f"{rising.SITE}/pricing/", m["html"])
             self.assertIn("£29/month", m["text"])
 
     def test_subject_leads_with_what_the_follower_follows(self):
-        self.assertTrue(self.ada["subject"].startswith("What rose this week: Climber, Faller"))
-        self.assertTrue(self.zed["subject"].startswith("What rose this week: Brand New, Returning and 2 more"))
+        self.assertTrue(self.ada["subject"].startswith("Nascent weekly: Climber, Faller"))
+        self.assertEqual(self.zed["subject"], "Nascent weekly: Brand New, Returning and 2 more")
 
     def test_movement_wording(self):
         by = {s["slug"]: rising.movement(s) for s in rising.week_signals(HISTORY, TODAY)}
@@ -192,91 +215,214 @@ class Followers(unittest.TestCase):
             self.assertEqual(rising.clean_followers(bad, ENDPOINT), [])
 
 
-class WeeklyJob(unittest.TestCase):
-    """The scheduled job must stay off unless it is switched on, and a dry run must never send."""
+class TopStories(unittest.TestCase):
+    def test_the_weeks_stories_ranked_as_the_weekly_digest_always_ranked_them(self):
+        self.assertEqual([i["title"] for i in STORIES], ["Big story", "Archived story", "Small story"])
 
-    def run_job(self, env, followers=None):
-        followers = [follower("ada@example.com", "all")] if followers is None else followers
+    def test_stories_are_capped_and_bad_data_is_ignored(self):
+        many = {"items": [{"id": str(n), "title": f"t{n}", "url": "https://example.org", "published": "2027-01-07T00:00:00Z"} for n in range(40)]}
+        self.assertEqual(len(rising.top_stories(many, [], TODAY)), rising.STORIES_N)
+        self.assertEqual(rising.top_stories(None, None, TODAY), [])
+        self.assertEqual(rising.top_stories({"items": [None, {}, {"id": "x"}]}, ["junk", {}], TODAY), [])
+
+    def test_a_story_link_that_is_not_http_falls_back_to_the_site(self):
+        bad = dict(FEED["items"][0], url="javascript:alert(1)", title="<script>x</script>")
+        html = rising.story_html(bad)
+        self.assertNotIn("javascript:", html)
+        self.assertNotIn("<script>", html)
+
+
+class OneEmailForBothLists(unittest.TestCase):
+    """Free digest subscribers (Stripe) and followers (the follow endpoint) get the same single email."""
+
+    def setUp(self):
+        self.people = rising.recipients(
+            ["Digest@example.com", "both@example.com", "digest@example.com", "not an email", None],
+            [follower("follow@example.com", "signal:climber"), follower("Both@Example.com", "topic:security")])
+        self.msgs = rising.build_messages(self.people, HISTORY, TODAY, STORIES)
+        self.by = {m["to"][0].lower(): m for m in self.msgs}
+
+    def test_everyone_is_listed_once_whatever_the_capitalisation(self):
+        self.assertEqual([r["email"] for r in self.people], ["both@example.com", "Digest@example.com", "follow@example.com"])
+        self.assertEqual(len(self.msgs), 3)
+        self.assertEqual(len({m["to"][0].lower() for m in self.msgs}), 3)
+
+    def test_everyone_gets_the_risers_and_the_top_stories(self):
+        for m in self.msgs:
+            self.assertIn("/signals/brand-new/", m["html"])
+            self.assertIn("Top stories", m["html"])
+            self.assertIn("https://example.org/big", m["html"])
+            self.assertIn("https://example.org/big", m["text"])
+            self.assertNotIn("Old story", m["html"])
+
+    def test_a_followers_own_signals_come_first(self):
+        m = self.by["follow@example.com"]["html"]
+        self.assertLess(m.index("Because you follow them"), m.index("Also rising"))
+        self.assertLess(m.index("Also rising"), m.index("Top stories"))
+        self.assertNotIn("Because you follow them", self.by["digest@example.com"]["html"])
+        self.assertIn("Because you follow them", self.by["both@example.com"]["html"])  # followed topics apply on both lists
+
+    def test_a_digest_subscriber_leaves_through_the_billing_portal(self):
+        m = self.by["digest@example.com"]
+        self.assertEqual(m["headers"], {"List-Unsubscribe": f"<{PORTAL}>"})
+        self.assertIn(PORTAL, m["html"])
+        self.assertIn(PORTAL, m["text"])
+        self.assertNotIn("/unsubscribe?t=", m["html"])
+
+    def test_a_follower_leaves_in_one_click(self):
+        m = self.by["follow@example.com"]
+        url = f"{ENDPOINT}/unsubscribe?t=tok-follow"
+        self.assertEqual(m["headers"], {"List-Unsubscribe": f"<{url}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"})
+        self.assertIn(url, m["html"])
+        self.assertNotIn(PORTAL, m["html"])
+
+    def test_someone_on_both_lists_gets_both_ways_out_and_is_told_to_use_both(self):
+        m = self.by["both@example.com"]
+        url = f"{ENDPOINT}/unsubscribe?t=tok-Both"
+        for body in (m["html"], m["text"]):
+            self.assertIn(url, body)
+            self.assertIn(PORTAL, body)
+            self.assertIn("do both", body)
+        self.assertEqual(m["headers"]["List-Unsubscribe"], f"<{url}>")
+
+    def test_no_email_carries_another_persons_unsubscribe_link(self):
+        self.assertNotIn("tok-follow", self.by["both@example.com"]["html"])
+        self.assertNotIn("tok-Both", self.by["follow@example.com"]["html"])
+        self.assertNotIn("tok-", self.by["digest@example.com"]["html"])
+
+
+class WeeklyJob(unittest.TestCase):
+    """Digest subscribers always get their Monday email. Followers are added only when the switch says "send"."""
+
+    DIGEST = ["sub1@example.com", "sub2@example.com", "ada@example.com"]
+    ON = {"FOLLOW_ENDPOINT": ENDPOINT, "FOLLOW_EXPORT_KEY": "k", "RESEND_API_KEY": "re_test", "DIGEST_FROM": "Nascent <s@example.com>"}
+
+    def run_job(self, env, followers=None, digest=None, check=False, fetch_error=None):
+        followers = [follower("ada@example.com", "signal:climber"), follower("zed@example.com", "all")] if followers is None else followers
+        digest = self.DIGEST if digest is None else digest
         sent = []
-        base = {k: "" for k in ("RISING_DIGEST", "FOLLOW_EXPORT_KEY", "FOLLOW_ENDPOINT", "RESEND_API_KEY", "RISING_FROM", "DIGEST_FROM")}
+        base = {k: "" for k in ("WEEKLY_FOLLOWERS", "RISING_DIGEST", "FOLLOW_EXPORT_KEY", "FOLLOW_ENDPOINT", "RESEND_API_KEY", "DIGEST_FROM")}
         with mock.patch.dict(os.environ, {**base, **env}), \
-                mock.patch.object(rising, "fetch_followers", return_value=followers) as fetch, \
+                mock.patch.object(rising, "fetch_followers", return_value=followers, side_effect=fetch_error) as fetch, \
                 mock.patch.object(rising, "load_history", return_value=HISTORY), \
                 mock.patch.object(rising, "get_json", side_effect=lambda *a, **k: sent.append(a)) as post:
             # send() takes its poster as a default argument, so patch that too
             with mock.patch.object(rising.send, "__defaults__", (post,)):
-                result = rising.mode_weekly(TODAY)
-        return result, fetch, sent
+                result = rising.mode_weekly(TODAY, digest, FEED, ARCHIVE, check=check)
+        to = [m["to"][0] for call in sent for m in json.loads(call[2])]
+        return result, fetch, sent, to
 
-    ON = {"FOLLOW_ENDPOINT": ENDPOINT, "FOLLOW_EXPORT_KEY": "k", "RESEND_API_KEY": "re_test", "RISING_FROM": "Nascent <s@example.com>"}
-
-    def test_off_by_default_even_with_every_secret_present(self):
-        result, fetch, sent = self.run_job(self.ON)
-        self.assertEqual(result, "off")
+    def test_off_by_default_digest_subscribers_still_get_their_email(self):
+        result, fetch, sent, to = self.run_job(self.ON)
+        self.assertEqual(result["followers"], "off")
         fetch.assert_not_called()
-        self.assertEqual(sent, [])
+        self.assertEqual(to, ["ada@example.com", "sub1@example.com", "sub2@example.com"])
+        self.assertEqual(result["sent"], 3)
 
-    def test_unknown_mode_values_are_treated_as_off(self):
+    def test_unknown_switch_values_are_treated_as_off(self):
         for value in ("on", "true", "1", "yes", "SEND NOW"):
-            result, fetch, sent = self.run_job({**self.ON, "RISING_DIGEST": value})
-            self.assertEqual((result, sent), ("off", []), value)
-
-    def test_dry_run_builds_but_never_sends(self):
-        result, fetch, sent = self.run_job({**self.ON, "RISING_DIGEST": "dry-run"})
-        self.assertEqual(result, "dry-run")
-        fetch.assert_called_once()
-        self.assertEqual(sent, [])
-
-    def test_skips_without_an_endpoint_or_export_key(self):
-        for missing in ("FOLLOW_ENDPOINT", "FOLLOW_EXPORT_KEY"):
-            result, fetch, sent = self.run_job({**self.ON, "RISING_DIGEST": "send", missing: ""})
-            self.assertEqual((result, sent), ("skipped", []), missing)
+            result, fetch, _, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": value})
+            self.assertEqual(result["followers"], "off", value)
             fetch.assert_not_called()
+            self.assertNotIn("zed@example.com", to)
 
-    def test_send_mode_refuses_to_run_without_a_sender(self):
-        for missing in ("RESEND_API_KEY", "RISING_FROM"):
-            with self.assertRaises(SystemExit):
-                self.run_job({**self.ON, "RISING_DIGEST": "send", missing: ""})
+    def test_dry_run_counts_followers_but_emails_only_digest_subscribers(self):
+        result, fetch, _, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "dry-run"})
+        fetch.assert_called_once()
+        self.assertEqual((result["followers"], result["follow"], result["both"], result["built"], result["sent"]), ("dry-run", 2, 1, 4, 3))
+        self.assertEqual(to, ["ada@example.com", "sub1@example.com", "sub2@example.com"])
 
-    def test_send_mode_posts_batches_of_100_with_a_weekly_idempotency_key(self):
+    def test_dry_run_emails_do_not_use_follower_data(self):
+        _, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "dry-run"})
+        self.assertNotIn("/unsubscribe?t=", sent[0][2].decode())
+
+    def test_send_emails_both_lists_once_each(self):
+        result, _, sent, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send"})
+        self.assertEqual(to, ["ada@example.com", "sub1@example.com", "sub2@example.com", "zed@example.com"])
+        self.assertEqual((result["followers"], result["both"], result["sent"]), ("send", 1, 4))
+        ada = json.loads(sent[0][2])[0]
+        self.assertIn("tok-ada", ada["html"])
+        self.assertIn(PORTAL, ada["html"])
+
+    def test_followers_only_no_stripe_list(self):
+        result, _, _, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send"}, digest=[])
+        self.assertEqual(to, ["ada@example.com", "zed@example.com"])
+
+    def test_check_builds_everything_and_sends_nothing(self):
+        for value in ("", "dry-run", "send"):
+            result, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": value}, check=True)
+            self.assertEqual((sent, result["sent"]), ([], 0), value)
+            self.assertGreaterEqual(result["built"], 3)
+
+    def test_followers_are_left_out_without_an_endpoint_or_export_key(self):
+        for missing in ("FOLLOW_ENDPOINT", "FOLLOW_EXPORT_KEY"):
+            result, fetch, _, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send", missing: ""})
+            self.assertEqual(result["followers"], "skipped", missing)
+            fetch.assert_not_called()
+            self.assertEqual(len(to), 3)
+
+    def test_if_the_follow_endpoint_is_down_digest_subscribers_still_get_their_email(self):
+        result, _, _, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send"}, fetch_error=OSError("down"))
+        self.assertEqual(result["followers"], "failed")
+        self.assertEqual(to, ["ada@example.com", "sub1@example.com", "sub2@example.com"])
+
+    def test_nothing_is_sent_without_a_key_or_sender(self):
+        for missing in ("RESEND_API_KEY", "DIGEST_FROM"):
+            result, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send", missing: ""})
+            self.assertEqual((sent, result["sent"]), ([], 0), missing)
+
+    def test_batches_of_100_with_a_weekly_idempotency_key(self):
         people = [follower(f"p{n:03d}@example.com", "all") for n in range(230)]
-        result, _, sent = self.run_job({**self.ON, "RISING_DIGEST": "send"}, people)
-        self.assertEqual(result, "sent")
+        result, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send"}, people, digest=[])
+        self.assertEqual(result["sent"], 230)
         self.assertEqual([len(json.loads(call[2])) for call in sent], [100, 100, 30])
         self.assertEqual([call[1]["Idempotency-Key"] for call in sent],
-                         ["nascent-rising/2027-W01/0", "nascent-rising/2027-W01/1", "nascent-rising/2027-W01/2"])
+                         ["nascent-weekly/2027-W01/0", "nascent-weekly/2027-W01/1", "nascent-weekly/2027-W01/2"])
         first = json.loads(sent[0][2])[0]
         self.assertEqual(first["from"], "Nascent <s@example.com>")
         self.assertEqual(first["to"], ["p000@example.com"])
         self.assertTrue(all(call[0] == "https://api.resend.com/emails/batch" for call in sent))
 
-    def test_send_mode_with_no_followers_sends_nothing(self):
-        result, _, sent = self.run_job({**self.ON, "RISING_DIGEST": "send"}, [])
-        self.assertEqual((result, sent), ("skipped", []))
+    def test_nobody_on_either_list_sends_nothing(self):
+        result, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send"}, [], digest=[])
+        self.assertEqual((sent, result["sent"]), ([], 0))
 
     def test_the_job_log_never_contains_an_address(self):
         import io
         err = io.StringIO()
         with mock.patch.object(sys, "stderr", err):
-            self.run_job({**self.ON, "RISING_DIGEST": "dry-run"})
+            self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "dry-run"})
         self.assertNotIn("@", err.getvalue())
-        self.assertIn("1 confirmed follower(s), 1 email(s) built", err.getvalue())
+        self.assertIn("3 free digest subscriber(s), 2 confirmed follower(s), 1 on both lists: 4 people, 4 email(s) built", err.getvalue())
+
+    def test_there_is_one_schedule_and_no_friday_workflow(self):
+        flows = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows")
+        self.assertFalse(os.path.exists(os.path.join(flows, "rising.yml")))
+        crons = []
+        for name in os.listdir(flows):
+            with open(os.path.join(flows, name)) as f:
+                text = f.read()
+            if "rising.py" in text or "digest.py daily" in text or 'digest.py "$JOB"' in text:
+                crons += [line.split("cron:")[1].split("#")[0].strip() for line in text.splitlines() if "cron:" in line]
+        self.assertEqual(crons, ['"7 7 * * *"'])  # the daily digest job; it sends the weekly email on Mondays
 
 
 class Preview(unittest.TestCase):
-    def test_preview_writes_html_files_and_touches_no_network(self):
+    def test_preview_writes_one_file_per_kind_of_reader_and_touches_no_network(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(rising, "PREVIEW_DIR", tmp), \
                 mock.patch.object(rising, "load_history", return_value=HISTORY), \
                 mock.patch.object(rising, "get_json", side_effect=AssertionError("preview must not use the network")):
-            paths = rising.mode_preview()
-            self.assertEqual(len(paths), 2)
+            paths = rising.mode_preview(TODAY, FEED, ARCHIVE)
+            self.assertEqual([os.path.basename(p) for p in paths],
+                             ["weekly-000-digest-subscriber.html", "weekly-001-follower.html", "weekly-002-on-both-lists.html"])
             for p in paths:
                 with open(p) as fh:
                     body = fh.read()
-                self.assertIn("Unsubscribe in one click", body)
                 self.assertIn("/signals/", body)
+                self.assertIn("Top stories", body)
+                self.assertIn("nsubscribe", body)
 
 
 if __name__ == "__main__":

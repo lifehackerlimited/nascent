@@ -43,7 +43,7 @@ Secrets go in **Settings → Secrets and variables → Actions → Secrets**. Th
 | `ARCHIVE_KEY` | The private 180-day archive for Team plans. Any long random string: `openssl rand -hex 32 \| gh secret set ARCHIVE_KEY` |
 | `OPENALEX_API_KEY` | Reliable scholarly search (anonymous OpenAlex search is often throttled) |
 | `PRODUCTHUNT_TOKEN` | Product Hunt votes and topics (otherwise the public RSS feed) |
-| `FOLLOW_EXPORT_KEY` + variable `RISING_DIGEST` | The free weekly "what rose this week" email for people who follow a topic (see [Follow a topic by email](#follow-a-topic-by-email)). Off until `RISING_DIGEST` is `dry-run` or `send` |
+| `FOLLOW_EXPORT_KEY` + variable `WEEKLY_FOLLOWERS` | Adds people who follow a topic to the free weekly email (see [Follow a topic by email](#follow-a-topic-by-email)). Off until `WEEKLY_FOLLOWERS` is `dry-run` or `send` |
 | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Daily auto-post of the top signal to Bluesky (use an app password) |
 | `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET` | Daily auto-post of the top signal to X (OAuth 1.0a keys with read and write access) |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` | The 16 Reddit communities. Reddit currently isn't issuing new keys to most accounts |
@@ -56,8 +56,10 @@ Public settings (name, site address, company details, prices, Stripe payment lin
 collect.py   fetch ~140 sources → language filter, paywall badges, merge duplicates,
              archive (30 days public, 180 days private for Team), Nascent signals
 summarize.py optional Claude "why it matters" + daily brief (cached; each story summarised once)
-digest.py    team-api: private Team feeds · daily: email digests (subscribers read from Stripe)
-rising.py    free weekly "what rose this week" email for people who follow a topic (off by default)
+digest.py    team-api: private Team feeds · daily: paid email digests (subscribers read from Stripe),
+             and on Mondays it calls rising.py
+rising.py    the one free weekly email: what rose this week + top stories, for free digest subscribers
+             and (when switched on) people who follow a topic, one email each
 worker/      follow-a-topic endpoint: double opt-in list on Cloudflare Workers + D1 (not deployed by CI)
 build.py     pricing, account, legal, topic pages, Atom feeds, sitemap, PWA manifest
 ```
@@ -153,18 +155,29 @@ How it works:
 - **Double opt-in.** The form sends the address to a small endpoint ([`worker/`](worker/), a Cloudflare Worker with a D1 database, both on Cloudflare's free plan). It emails a confirmation link through Resend. Nobody is on the list until they click it; addresses that never confirm are deleted after 7 days.
 - **One-click unsubscribe** in every email (link and `List-Unsubscribe` header). Unsubscribing deletes the row.
 - **Stored:** email, followed topics, timestamps, and the confirm and unsubscribe tokens. Nothing else ([`worker/schema.sql`](worker/schema.sql)).
-- **Weekly email.** [`scripts/rising.py`](scripts/rising.py) builds "what rose this week" from `data/signals.json`: what each follower follows first, then the week's top risers, each linking to its signal page, with one line about the Team plan. It runs from [`.github/workflows/rising.yml`](.github/workflows/rising.yml) on Fridays.
+- **One weekly email, on Mondays.** There are two free lists: free weekly digest subscribers (the Stripe list) and followers (this list). [`scripts/rising.py`](scripts/rising.py) builds one email for both and merges the lists by address, so nobody gets two. It has what the reader follows first, then what rose this week (from `data/signals.json`, each linking to its signal page), then the week's top stories, and one line about the paid plans. It is sent by the daily digest job ([`.github/workflows/digest.yml`](.github/workflows/digest.yml)) on Mondays. There is no other schedule.
+- **The right way out for each list.** A digest subscriber's email links to the Stripe billing portal. A follower's has the one-click unsubscribe. Someone on both lists gets both links and is told to use both; the one-click link alone stops the followed topics but not the free digest, because Stripe holds that subscription.
 
-Preview the weekly email locally (made-up followers, sends nothing, needs no keys):
+The switch is the repository variable `WEEKLY_FOLLOWERS`:
+
+| Value | Free digest subscribers | Followers |
+|---|---|---|
+| unset or `off` (default) | get the Monday email, as always | not read, not emailed |
+| `dry-run` | get the Monday email, as always | read, emails built and counted in the job log, none sent |
+| `send` | get the Monday email | get it too, one each |
+
+Preview the weekly email locally (made-up readers on each list, sends nothing, needs no keys):
 
 ```bash
-python3 scripts/rising.py preview    # writes digest-preview/rising-*.html; open them in a browser
+python3 scripts/rising.py preview    # writes digest-preview/weekly-*.html; open them in a browser
 ```
+
+Check the real lists without sending: **Actions → Email digests → Run workflow → `weekly-check`**. It builds the email for every free digest subscriber and confirmed follower, prints the counts (never the addresses) and sends nothing. The other choice, `daily`, is the scheduled job itself and does send.
 
 Tests (standard library and Node only, nothing to install):
 
 ```bash
-python3 -m unittest discover -s tests -v     # signal filter, weekly email selection, the job's off/dry-run/send switch, built pages
+python3 -m unittest discover -s tests -v     # signal filter, the weekly email and its switch, the digest job, built pages
 cd worker && node --test test/               # tokens, opt-in, unsubscribe, the HTTP endpoint (Node 22.13+)
 ```
 
@@ -181,6 +194,6 @@ cd worker && node --test test/               # tokens, opt-in, unsubscribe, the 
    ```
    In `wrangler.toml` set `FOLLOW_FROM` to the sender. Leave `FOLLOW_SEND = "off"` for a first test: the endpoint accepts sign-ups but only logs "would send". Set it to `"on"` and deploy again to send real confirmation emails.
 3. **Show the form:** put the endpoint address in `config.json` → `follow.endpoint` and push. The next publish adds the form to the pages and allows the browser to contact that one address (Content-Security-Policy `connect-src`).
-4. **Weekly email:** add the secret `FOLLOW_EXPORT_KEY` (the same value as `EXPORT_KEY`) and the variable `RISING_DIGEST` = `dry-run`. Run *Weekly rising signals email* by hand and read the log: it prints how many followers and emails it built and sends nothing. When that looks right, set `RISING_DIGEST` = `send`. Optional variable `RISING_FROM` sets a different sender from `DIGEST_FROM`.
+4. **Weekly email:** add the secret `FOLLOW_EXPORT_KEY` (the same value as `EXPORT_KEY`) and the variable `WEEKLY_FOLLOWERS` = `dry-run`. Run *Email digests* by hand with `weekly-check` and read the log: it prints how many digest subscribers, followers and people on both lists it found and how many emails it built, and sends nothing. When that looks right, set `WEEKLY_FOLLOWERS` = `send`. Followers are included from the next Monday. The sender is `DIGEST_FROM`, the same as for the digests.
 
-To switch it off again: set `RISING_DIGEST` to `off` (stops the weekly email), empty `follow.endpoint` (removes the forms), and set `FOLLOW_SEND = "off"` (stops confirmation emails).
+To switch it off again: set `WEEKLY_FOLLOWERS` to `off` (followers stop getting the weekly email; digest subscribers are not affected), empty `follow.endpoint` (removes the forms), and set `FOLLOW_SEND = "off"` (stops confirmation emails).

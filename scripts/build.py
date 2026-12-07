@@ -455,7 +455,8 @@ def build_legal():
         <li>two random codes that make your confirm and unsubscribe links work</li>
       </ul>
       <p>We don't store your name, your IP address or anything about your device. (Cloudflare, like any web host, sees your IP address at the moment the form is sent, to deliver it and keep it secure.) This list is separate from paid subscriptions and is never sold, shared or used for anything else.</p>
-      <p>You get one email a week at most: what rose that week, with the things you follow first. It ends with one line about our paid plans. We don't send separate marketing emails.</p>
+      <p>You get one email a week at most, on Mondays: what rose that week, with the things you follow first, and the week's top stories. It ends with one line about our paid plans. We don't send separate marketing emails.</p>
+      <p>It is the same email that free weekly digest subscribers get. If you are on both lists, we match them by email address so that you get one email, not two. That email carries both ways out: the one-click link stops the emails for the topics you follow, and the billing link cancels the free digest. Use both to stop it completely.</p>
       <p>Every email has an unsubscribe link that works in one click, with no login. When you unsubscribe, we delete your address straight away. We don't keep it on any list afterwards.</p>
       <p>The lawful basis is your <b>consent</b>. <b>Cloudflare</b> runs the sign-up form and stores the list, <b>Resend</b> delivers the emails, and <b>GitHub</b> runs the job that puts the weekly email together. The same safeguards for transfers outside the UK apply.</p>
       <h2>AI summaries</h2>

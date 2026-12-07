@@ -1,29 +1,41 @@
 #!/usr/bin/env python3
-"""Nascent "what rose this week": the free weekly email for people who follow a topic or signal.
+"""The free Nascent weekly email: one email a week, for everyone who gets a free email from Nascent.
 Standard library only.
 
-It reads the public signal history (data/signals.json), picks the signals that rose over the last 7 days, and builds
-one email per confirmed follower: the things they follow first, then the week's top risers, each linking to its signal
-page, with one line about the Team plan at the bottom and a one-click unsubscribe link.
+There are two free lists, and this builds ONE email for both so nobody gets two:
 
-Followers come from the follow endpoint (worker/), which only ever hands over addresses that clicked the link in their
-confirmation email.
+  - free weekly digest subscribers. Stripe is that list (scripts/digest.py reads it). They leave through the
+    Stripe billing portal.
+  - people who follow a topic or signal. The follow endpoint (worker/) is that list; it only ever hands over
+    addresses that clicked the link in their confirmation email. They leave with a one-click unsubscribe link.
 
-Modes:
-  python scripts/rising.py preview   Write sample emails to ./digest-preview/rising-*.html. Uses made-up followers
-                                     (example.com addresses), contacts neither the follow endpoint nor Resend, and
-                                     cannot send anything.
-  python scripts/rising.py weekly    The scheduled job (.github/workflows/rising.yml). Does nothing unless
-                                     RISING_DIGEST says so:
-                                       unset / "off"   do nothing (the default)
-                                       "dry-run"       fetch followers, build every email, print the counts, send nothing
-                                       "send"          send for real
+The lists are merged by email address. Someone on both gets one email, with both ways out in the footer.
+
+What is in it: the signals the reader follows (if any), then what rose this week (from the public signal history,
+data/signals.json), then the week's top stories, one line about the paid plans, and the way to unsubscribe.
+
+When it goes: Mondays, from the daily digest job (.github/workflows/digest.yml -> scripts/digest.py daily), which
+calls mode_weekly() here. There is no other schedule and no other send path. Paid digests are built in digest.py
+and are not touched by this file.
+
+The switch (repository variable WEEKLY_FOLLOWERS) decides whether followers are included:
+  unset / "off"   followers are not read and not emailed. Free digest subscribers get their Monday email as always.
+  "dry-run"       followers are read and their emails are built and counted, but only free digest subscribers are
+                  emailed, exactly as with "off". Read the job log to see what "send" would add.
+  "send"          followers get the email too.
+
+Run by hand:
+  python scripts/rising.py preview   Write sample emails to ./digest-preview/weekly-*.html: a digest subscriber, a
+                                     follower, and someone on both lists. Made-up example.com addresses; contacts
+                                     neither Stripe, the follow endpoint nor Resend, and cannot send anything.
+  python scripts/digest.py weekly-check
+                                     Build the real email for the real lists and print the counts. Sends nothing.
 
 Settings (GitHub Actions secrets and variables):
-  RISING_DIGEST       variable: off | dry-run | send (see above)
+  WEEKLY_FOLLOWERS    variable: off | dry-run | send (see above)
   FOLLOW_EXPORT_KEY   secret: the same value as the worker's EXPORT_KEY, to read the confirmed followers
-  RESEND_API_KEY      secret: only used in "send" mode
-  RISING_FROM         variable, optional: sender, e.g. "Nascent <signals@nascent.today>" (falls back to DIGEST_FROM)
+  RESEND_API_KEY      secret: sends the email
+  DIGEST_FROM         variable: the sender, e.g. "Nascent <signals@nascent.today>"
 Optional env:
   FOLLOW_ENDPOINT     overrides follow.endpoint from config.json
   RISING_SIGNALS      path to a local signals.json (preview and tests; default: the copy in site/data, else the live site)
@@ -56,6 +68,7 @@ ACRONYMS = {"ai", "llm", "llms", "gpu", "gpus", "cpu", "api", "rag", "nasa", "es
 
 TOP_N = 8       # week's top risers in each email
 MATCHED_N = 5   # "because you follow" entries in each email
+STORIES_N = 10  # week's top stories in each email (what the free weekly digest has always carried)
 
 
 def nice(term: str) -> str:
@@ -164,62 +177,146 @@ def signal_html(s: dict) -> str:
             f'{about}</td></tr>')
 
 
-def team_line() -> tuple[str, str]:
+def top_stories(feed, archive, today: date, n: int = STORIES_N) -> list[dict]:
+    """The week's top stories, ranked the way the free weekly digest always ranked them (scripts/digest.py pick):
+    stories behind a signal first, then by how many sources covered them, then by heat."""
+    since = (today - timedelta(days=7)).isoformat()
+    pool = {}
+    for a in archive if isinstance(archive, list) else []:
+        if isinstance(a, dict) and a.get("id") and a.get("t") and str(a.get("p", "")) >= since:
+            pool[a["id"]] = {"id": a["id"], "title": a["t"], "url": a.get("u"), "source": a.get("s", ""), "kind": a.get("k", ""),
+                             "summary": a.get("sm", ""), "ai": a.get("ai"), "coverage": a.get("cv", 1)}
+    for i in (feed.get("items") or []) if isinstance(feed, dict) else []:
+        if isinstance(i, dict) and i.get("id") and i.get("title") and str(i.get("published", "")) >= since:
+            pool[i["id"]] = i
+    rank = lambda i: (bool(i.get("signal")), i.get("coverage") or 1, i.get("heat") or 0, bool(i.get("ai")))
+    return sorted(pool.values(), key=rank, reverse=True)[:n]
+
+
+def safe(u) -> str:
+    return u if isinstance(u, str) and re.match(r"^https?://", u) else SITE
+
+
+def story_html(i: dict) -> str:
+    why = str(i.get("ai") or i.get("summary") or "")
+    return (f'<tr><td style="padding:14px 0;border-bottom:1px solid #e6e6e1">'
+            f'<div style="font:600 11px Menlo,monospace;color:#6b7280;text-transform:uppercase;letter-spacing:.06em">{E(str(i.get("kind", "")))} · {E(str(i.get("source", "")))}</div>'
+            f'<a href="{E(safe(i.get("url")))}" style="display:block;margin:4px 0;font:500 19px Georgia,serif;color:#14161b;text-decoration:none">{E(str(i["title"]))}</a>'
+            f'<div style="font:14px/1.5 -apple-system,Segoe UI,sans-serif;color:#4b5260">{E(why[:300])}</div></td></tr>')
+
+
+def plans_line() -> tuple[str, str]:
+    """The one line about the paid plans."""
     p = CFG["plans"]
     url = f"{SITE}/pricing/?utm_source=rising&utm_medium=email&utm_campaign=weekly"
-    text = (f"Tracking this for work? The Team plan sends up to {p['team_seats']} people a daily digest filtered to their own "
-            f"keywords, with a private feed for your tools: {p['currency']}{p['team_monthly']}/month, free for {p['trial_days']} days.")
+    text = (f"Want this every morning, filtered to your keywords? Pro is free for {p['trial_days']} days. Tracking this for "
+            f"work? The Team plan covers up to {p['team_seats']} people, with a private feed for your tools, at "
+            f"{p['currency']}{p['team_monthly']}/month.")
     return text, url
 
 
-def render(follower: dict, matched: list[dict], top: list[dict], today: date) -> dict:
-    """One follower's email as a message dict: {to, subject, html, text, headers}."""
+def portal_url() -> str:
+    return (CFG.get("stripe") or {}).get("portal") or f"{SITE}/account/"
+
+
+def recipients(digest_emails, followers: list[dict]) -> list[dict]:
+    """Everyone who gets the free weekly email, once each. `digest_emails`: free weekly digest subscribers (from
+    Stripe). `followers`: confirmed followers (from the follow endpoint). Matched by address, ignoring case.
+    Each recipient: {email, topics, unsubscribe_url, portal}. `unsubscribe_url` is set for followers and `portal`
+    for digest subscribers, so someone on both lists has both and can leave both."""
+    by = {}
+    for e in digest_emails or []:
+        if isinstance(e, str) and EMAIL_RE.fullmatch(e.strip()) and e.strip().lower() not in by:
+            by[e.strip().lower()] = {"email": e.strip(), "topics": [], "unsubscribe_url": "", "portal": portal_url()}
+    for f in followers or []:
+        r = by.get(f["email"].lower())
+        if r is None:
+            by[f["email"].lower()] = {"email": f["email"], "topics": list(f.get("topics") or []),
+                                      "unsubscribe_url": f["unsubscribe_url"], "portal": ""}
+        elif not r["unsubscribe_url"]:
+            r.update(topics=list(f.get("topics") or []), unsubscribe_url=f["unsubscribe_url"])
+    return sorted(by.values(), key=lambda r: r["email"].lower())
+
+
+def way_out(r: dict) -> tuple[str, str, dict]:
+    """(footer html, footer text, headers) for one recipient: the right way to unsubscribe for the list(s) they are on."""
+    unsub, portal = r.get("unsubscribe_url") or "", r.get("portal") or ""
+    one_click = {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
+    if unsub and portal:
+        return (f'You get this once a week for two reasons: you follow topics on {E(NAME)}, and you subscribed to the free weekly digest. '
+                f'It is one email, not two. To stop it completely, do both: '
+                f'<a href="{E(unsub)}">stop following (one click)</a> and <a href="{E(portal)}">cancel the free digest</a>.',
+                f"You get this once a week for two reasons: you follow topics on {NAME}, and you subscribed to the free weekly digest. "
+                f"It is one email, not two. To stop it completely, do both.\nStop following (one click): {unsub}\nCancel the free digest: {portal}",
+                one_click)
+    if unsub:
+        return (f'You get this once a week because you asked {E(NAME)} to email you when signals rise. '
+                f'<a href="{E(unsub)}">Unsubscribe in one click</a>',
+                f"You get this once a week because you asked {NAME} to email you when signals rise.\nUnsubscribe in one click: {unsub}",
+                one_click)
+    return (f'You get this once a week because you subscribed to the free {E(NAME)} weekly digest. '
+            f'<a href="{E(portal)}">Change plan or unsubscribe</a>',
+            f"You get this once a week because you subscribed to the free {NAME} weekly digest.\nChange plan or unsubscribe: {portal}",
+            {"List-Unsubscribe": f"<{portal}>"})
+
+
+def render(r: dict, matched: list[dict], top: list[dict], today: date, stories: list[dict] = ()) -> dict:
+    """One recipient's email as a message dict: {to, subject, html, text, headers}."""
+    stories = list(stories)
     lead = [nice(s["term"]) for s in (matched + top)[:2]]
     more = len(matched) + len(top) - len(lead)
-    subject = "What rose this week: " + ", ".join(lead) + (f" and {more} more" if more > 0 else "")
-    unsub = follower["unsubscribe_url"]
+    if lead:
+        subject = f"{NAME} weekly: " + ", ".join(lead) + (f" and {more} more" if more > 0 else "")
+    else:
+        subject = f"{NAME} weekly: {str(stories[0]['title'])[:70]}" if stories else f"{NAME} weekly"
     start = today - timedelta(days=6)
-    parts = [f'<p style="font:15px -apple-system,Segoe UI,sans-serif;color:#4b5260;margin:0">Signals that rose across research, code and discussion, '
-             f'{start.day} {start:%B} to {today.day} {today:%B}.</p>']
+    rising_title = "Also rising" if matched else "What rose this week"
+    parts = [f'<p style="font:15px -apple-system,Segoe UI,sans-serif;color:#4b5260;margin:0">What rose across research, code and discussion, '
+             f'and the week\'s top stories, {start.day} {start:%B} to {today.day} {today:%B}.</p>']
     if matched:
         parts.append('<h2 style="font:500 20px Georgia,serif;margin:24px 0 0">Because you follow them</h2>'
                      f'<table width="100%" cellpadding="0" cellspacing="0">{"".join(map(signal_html, matched))}</table>')
     if top:
-        parts.append(f'<h2 style="font:500 20px Georgia,serif;margin:24px 0 0">{"Also rising" if matched else "Rising this week"}</h2>'
+        parts.append(f'<h2 style="font:500 20px Georgia,serif;margin:24px 0 0">{rising_title}</h2>'
                      f'<table width="100%" cellpadding="0" cellspacing="0">{"".join(map(signal_html, top))}</table>')
-    parts.append(f'<p style="font:14px -apple-system,sans-serif;margin-top:24px"><a href="{SITE}/signals/?utm_source=rising&amp;utm_medium=email&amp;utm_campaign=weekly">See every signal</a></p>')
-    team_text, team_url = team_line()
+    if matched or top:
+        parts.append(f'<p style="font:14px -apple-system,sans-serif;margin-top:16px"><a href="{SITE}/signals/?utm_source=rising&amp;utm_medium=email&amp;utm_campaign=weekly">See every signal</a></p>')
+    if stories:
+        parts.append('<h2 style="font:500 20px Georgia,serif;margin:24px 0 0">Top stories</h2>'
+                     f'<table width="100%" cellpadding="0" cellspacing="0">{"".join(map(story_html, stories))}</table>')
+    plans_text, plans_url = plans_line()
     parts.append(f'<p style="font:14px/1.5 -apple-system,sans-serif;color:#4b5260;margin-top:24px;padding:12px 14px;background:#f6f6f3;border-radius:10px">'
-                 f'{E(team_text)} <a href="{E(team_url)}">See the Team plan</a></p>')
+                 f'{E(plans_text)} <a href="{E(plans_url)}">See the plans</a></p>')
+    out_html, out_text, headers = way_out(r)
     c = CFG["company"]
     footer = (f'<p style="font:12px/1.5 -apple-system,sans-serif;color:#9097a3;margin-top:32px;border-top:1px solid #e6e6e1;padding-top:14px">'
-              f'You get this once a week because you asked {E(NAME)} to email you when signals rise. '
-              f'<a href="{E(unsub)}">Unsubscribe in one click</a> · <a href="{SITE}">Open {E(NAME)}</a><br>'
+              f'{out_html} · <a href="{SITE}">Open {E(NAME)}</a><br>'
               f'{E(c["name"])} · {E(c.get("registered_office", ""))} · {E(c["email"])}</p>')
     body = (f'<!doctype html><html><head><meta charset="utf-8"><title>{E(subject)}</title></head><body style="margin:0;background:#f6f6f3">'
             f'<div style="max-width:640px;margin:0 auto;padding:28px 22px;background:#ffffff">'
             f'<div style="font:700 15px -apple-system,sans-serif;letter-spacing:.04em">{E(NAME)}</div>'
-            f'<h1 style="font:500 26px Georgia,serif;color:#14161b;margin:20px 0 6px">What rose this week</h1>'
+            f'<h1 style="font:500 26px Georgia,serif;color:#14161b;margin:20px 0 6px">This week in emerging tech</h1>'
             f'{"".join(parts)}{footer}</div></body></html>')
     lines = []
-    for title, group in (("Because you follow them", matched), ("Also rising" if matched else "Rising this week", top)):
+    for title, group in (("Because you follow them", matched), (rising_title, top)):
         if group:
             lines.append(title.upper())
             lines += [f"{nice(s['term'])} (score {s['score']}/99, {movement(s).lower()})\n{signal_url(s['slug'])}" for s in group]
-    lines += [f"{team_text}\n{team_url}", f"Unsubscribe in one click: {unsub}",
-              f"{c['name']} · {c.get('registered_office', '')} · {c['email']}"]
-    return {"to": [follower["email"]], "subject": subject, "html": body, "text": "\n\n".join(lines),
-            "headers": {"List-Unsubscribe": f"<{unsub}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}}
+    if stories:
+        lines.append("TOP STORIES")
+        lines += [f"{i['title']}\n{safe(i.get('url'))}" for i in stories]
+    lines += [f"{plans_text}\n{plans_url}", out_text, f"{c['name']} · {c.get('registered_office', '')} · {c['email']}"]
+    return {"to": [r["email"]], "subject": subject, "html": body, "text": "\n\n".join(lines), "headers": headers}
 
 
-def build_messages(followers: list[dict], history: list, today: date) -> list[dict]:
-    """One message per follower who has something to read this week. Deterministic order (by address)."""
+def build_messages(people: list[dict], history: list, today: date, stories: list[dict] = ()) -> list[dict]:
+    """One message per recipient who has something to read this week. Deterministic order (by address)."""
     signals = week_signals(history, today)
     msgs = []
-    for f in sorted(followers, key=lambda f: f["email"]):
-        matched, top = select(signals, f.get("topics") or [])
-        if matched or top:
-            msgs.append(render(f, matched, top, today))
+    for r in sorted(people, key=lambda r: r["email"].lower()):
+        matched, top = select(signals, r.get("topics") or [])
+        if matched or top or stories:
+            msgs.append(render(r, matched, top, today, stories))
     return msgs
 
 
@@ -259,73 +356,118 @@ def load_history() -> list:
 
 
 def send(messages: list[dict], today: date, post=get_json) -> int:
-    """Send through Resend in batches of 100. The idempotency key (year, week, batch) means running the job twice in
-    a day can't deliver the same batch twice: Resend replays an identical batch and refuses a changed one."""
-    key, sender = ENV("RESEND_API_KEY"), ENV("RISING_FROM") or ENV("DIGEST_FROM")
+    """Send through Resend in batches of 100. Returns how many were sent (0 when the key or sender is missing).
+    The idempotency key (year, week, batch) means running the job twice on the day can't deliver the same batch
+    twice: Resend replays an identical batch and refuses a changed one."""
+    key, sender = ENV("RESEND_API_KEY"), ENV("DIGEST_FROM")
     if not (key and sender):
-        raise SystemExit("rising: RISING_DIGEST is 'send' but RESEND_API_KEY or RISING_FROM/DIGEST_FROM is missing. Nothing sent.")
+        print("weekly: RESEND_API_KEY or DIGEST_FROM is missing. Nothing sent.", file=sys.stderr)
+        return 0
     year, week, _ = today.isocalendar()
     for n in range(0, len(messages), 100):
         batch = [{"from": sender, **m} for m in messages[n:n + 100]]
         post("https://api.resend.com/emails/batch",
              {"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-              "Idempotency-Key": f"nascent-rising/{year}-W{week:02d}/{n // 100}"}, json.dumps(batch).encode())
+              "Idempotency-Key": f"nascent-weekly/{year}-W{week:02d}/{n // 100}"}, json.dumps(batch).encode())
     return len(messages)
 
 
 # ------------------------------------------------------------------ modes
-def mode_weekly(today: date | None = None) -> str:
-    """Returns what happened: "off", "skipped", "dry-run" or "sent" (tests check this)."""
+def follower_mode() -> str:
+    mode = ENV("WEEKLY_FOLLOWERS").lower()
+    return mode if mode in ("dry-run", "send") else "off"
+
+
+def mode_weekly(today: date | None = None, digest_emails=(), feed=None, archive=None, check: bool = False) -> dict:
+    """Build the week's email for both lists and send it. Called on Mondays by scripts/digest.py.
+
+    `digest_emails`: the free weekly digest subscribers. They are always emailed (unless `check`), whatever the
+    switch says, so nobody who already gets the Monday email loses it.
+    `check`: build everything for everyone and print the counts, but send nothing at all.
+
+    Returns {"followers": off|skipped|failed|dry-run|send, "digest": n, "follow": n, "both": n, "built": n, "sent": n}."""
     today = today or datetime.now(timezone.utc).date()
-    mode = ENV("RISING_DIGEST").lower()
-    if mode not in ("dry-run", "send"):
-        print("rising: RISING_DIGEST is not 'dry-run' or 'send'. Nothing to do.", file=sys.stderr)
-        return "off"
-    endpoint, key = follow_endpoint(), ENV("FOLLOW_EXPORT_KEY")
-    if not (endpoint and key):
-        print("rising: follow.endpoint (config.json) or FOLLOW_EXPORT_KEY not set, skipping.", file=sys.stderr)
-        return "skipped"
-    followers = fetch_followers(endpoint, key)
-    msgs = build_messages(followers, load_history(), today)
+    mode, followers = follower_mode(), []
+    if mode != "off":
+        endpoint, key = follow_endpoint(), ENV("FOLLOW_EXPORT_KEY")
+        if not (endpoint and key):
+            print("weekly: follow.endpoint (config.json) or FOLLOW_EXPORT_KEY not set, so followers are left out.", file=sys.stderr)
+            mode = "skipped"
+        else:
+            try:
+                followers = fetch_followers(endpoint, key)
+            except Exception as e:  # the follow endpoint being down must not cost digest subscribers their email
+                print(f"weekly: could not read the follower list ({type(e).__name__}), so followers are left out this run.", file=sys.stderr)
+                mode = "failed"
+    try:
+        history = load_history()
+    except Exception as e:
+        print(f"weekly: could not read the signal history ({type(e).__name__}); sending the top stories only.", file=sys.stderr)
+        history = []
+    stories = top_stories(feed, archive, today)
+    digest_only = recipients(digest_emails, [])
+    everyone = recipients(digest_emails, followers)
+    both = sum(1 for r in everyone if r["unsubscribe_url"] and r["portal"])
+    to_send = everyone if mode == "send" else digest_only
+    built = build_messages(everyone, history, today, stories)
+    msgs = build_messages(to_send, history, today, stories)
     # Counts only: addresses never go into the job log.
-    print(f"rising: {len(followers)} confirmed follower(s), {len(msgs)} email(s) built for the week ending {today}.", file=sys.stderr)
+    print(f"weekly: week ending {today}. {len(digest_only)} free digest subscriber(s), {len(followers)} confirmed follower(s), "
+          f"{both} on both lists: {len(everyone)} people, {len(built)} email(s) built, one each.", file=sys.stderr)
+    result = {"followers": mode, "digest": len(digest_only), "follow": len(followers), "both": both, "built": len(built), "sent": 0}
+    if check:
+        print("weekly: check only, nothing sent.", file=sys.stderr)
+        return result
     if mode == "dry-run":
-        print("rising: dry run, nothing sent.", file=sys.stderr)
-        return "dry-run"
-    if not msgs:
-        return "skipped"
-    print(f"rising: sent {send(msgs, today)} email(s).", file=sys.stderr)
-    return "sent"
+        print(f"weekly: followers are a dry run. {len(built) - len(msgs)} email(s) to people who only follow were built and not sent.", file=sys.stderr)
+    elif mode == "off":
+        print("weekly: WEEKLY_FOLLOWERS is not 'dry-run' or 'send', so followers were not read.", file=sys.stderr)
+    if msgs:
+        result["sent"] = send(msgs, today)
+    print(f"weekly: sent {result['sent']} email(s).", file=sys.stderr)
+    return result
 
 
-def mode_preview(today: date | None = None) -> list[str]:
+def _local(name: str):
+    path = os.path.join(ROOT, "site", "data", name)
+    return json.load(open(path)) if os.path.exists(path) else None
+
+
+def mode_preview(today: date | None = None, feed=None, archive=None) -> list[str]:
     history = load_history()
+    feed = feed if feed is not None else (_local("feed.json") or {})
+    archive = archive if archive is not None else (_local("archive.json") or [])
     if today is None:  # preview the latest week the data covers, so an old local copy still gives a full email
         days = [d for h in history for d, _ in h.get("history", [])]
         today = date.fromisoformat(max(days)) if days else datetime.now(timezone.utc).date()
+    stories = top_stories(feed, archive, today)
+    if not stories:  # the local copy of the feed is older than the signal history: show its own latest week
+        latest = max((str(i.get("published", ""))[:10] for i in feed.get("items", [])), default="")
+        if latest:
+            stories = top_stories(feed, archive, date.fromisoformat(latest))
     signals = week_signals(history, today)
     first = signals[0] if signals else {"slug": "example", "topics": []}
-    samples = [
-        {"email": "all-signals@example.com", "topics": ["all"]},
-        {"email": "follows-a-signal-and-a-topic@example.com", "topics": [f"signal:{first['slug']}", "topic:security", "topic:ai"]},
-    ]
-    for f in samples:
-        f["unsubscribe_url"] = "https://follow.example.com/unsubscribe?t=PREVIEW-ONLY"
+    unsub = "https://follow.example.com/unsubscribe?t=PREVIEW-ONLY"
+    follows = [f"signal:{first['slug']}", "topic:security", "topic:ai"]
+    people = recipients(["digest-subscriber@example.com", "on-both-lists@example.com"], [
+        {"email": "follower@example.com", "topics": follows, "unsubscribe_url": unsub},
+        {"email": "on-both-lists@example.com", "topics": ["all"], "unsubscribe_url": unsub},
+    ])
     os.makedirs(PREVIEW_DIR, exist_ok=True)
     written = []
-    for n, m in enumerate(build_messages(samples, history, today)):
-        path = os.path.join(PREVIEW_DIR, f"rising-{n:03d}-{re.sub(r'[^a-z0-9]+', '-', m['to'][0].split('@')[0])}.html")
+    for n, m in enumerate(build_messages(people, history, today, stories)):
+        path = os.path.join(PREVIEW_DIR, f"weekly-{n:03d}-{re.sub(r'[^a-z0-9]+', '-', m['to'][0].split('@')[0])}.html")
         with open(path, "w") as fh:
             fh.write(m["html"])
         written.append(path)
         print(f"{m['subject']}\n  -> {path}", file=sys.stderr)
     if not written:
-        print("rising: no signals rose in the week the data covers, so there is nothing to preview.", file=sys.stderr)
+        print("weekly: no signals rose and there are no stories in the week the data covers, so there is nothing to preview.", file=sys.stderr)
     return written
 
 
 if __name__ == "__main__":
     which = (sys.argv[1:] or ["preview"])[0]
-    if which not in ("preview", "weekly"):
-        raise SystemExit("usage: rising.py [preview|weekly]")
-    {"preview": mode_preview, "weekly": mode_weekly}[which]()
+    if which != "preview":
+        raise SystemExit("usage: rising.py preview    (the weekly email is sent by: digest.py daily, on Mondays)")
+    mode_preview()

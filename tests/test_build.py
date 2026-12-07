@@ -225,6 +225,7 @@ class FollowAndPrivacyPages(unittest.TestCase):
         for phrase in ("your email address", "the topics and signals you chose to follow", "two random codes",
                        "only added to the list when you click the link", "delete your address within 7 days",
                        "one email a week at most", "works in one click", "delete your address straight away",
+                       "one email, not two", "Use both to stop it completely",
                        "Cloudflare", "Resend", "consent"):
             self.assertIn(phrase, page, phrase)
 

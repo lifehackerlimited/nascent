@@ -7,16 +7,22 @@ Choices made at checkout (keywords, digest frequency, team emails) come from the
 custom fields.
 
 Modes:
-  python scripts/digest.py daily       Daily digest for Pro/Student/Team subscribers who chose daily,
-                                       plus the weekly digest for everyone else on Mondays.
-  python scripts/digest.py team-api    Write each active Team subscriber's private API files into site/api/.
-  python scripts/digest.py preview     Write sample digests to ./digest-preview/ without contacting Stripe.
+  python scripts/digest.py daily         Daily digest for Pro/Student/Team subscribers who chose daily. On Mondays
+                                         also the weekly digest for paid subscribers who chose weekly, and the one
+                                         free weekly email (scripts/rising.py): free digest subscribers plus, when
+                                         WEEKLY_FOLLOWERS says so, people who follow a topic. One email each.
+  python scripts/digest.py weekly-check  Build the free weekly email for the real lists on any day and print the
+                                         counts. Sends nothing.
+  python scripts/digest.py team-api      Write each active Team subscriber's private API files into site/api/.
+  python scripts/digest.py preview       Write sample emails to ./digest-preview/ without contacting Stripe.
 
-Secrets (GitHub Actions):
-  STRIPE_KEY       a Stripe *restricted* key with read-only access (Customers, Subscriptions, Checkout Sessions, Prices)
-  RESEND_API_KEY   sends the emails (no key: digests are written to ./digest-preview/ instead of sent)
-  DIGEST_FROM      e.g. "Nascent <signals@nascent.today>" (a sender on a domain verified in Resend)
-  ARCHIVE_KEY      random secret used to derive private Team API addresses
+Secrets and variables (GitHub Actions):
+  STRIPE_KEY         a Stripe *restricted* key with read-only access (Customers, Subscriptions, Checkout Sessions, Prices)
+  RESEND_API_KEY     sends the emails (no key: paid digests are written to ./digest-preview/ instead of sent)
+  DIGEST_FROM        e.g. "Nascent <signals@nascent.today>" (a sender on a domain verified in Resend)
+  ARCHIVE_KEY        random secret used to derive private Team API addresses
+  WEEKLY_FOLLOWERS   off | dry-run | send: whether followers get the free weekly email (see scripts/rising.py)
+  FOLLOW_EXPORT_KEY  reads the confirmed followers from the follow endpoint (worker/)
 """
 from __future__ import annotations
 
@@ -30,6 +36,9 @@ import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rising  # noqa: E402  the free weekly email
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG = json.load(open(os.path.join(ROOT, "config.json")))
@@ -205,12 +214,18 @@ def team_path(sub_id: str) -> str:
     return "api/" + hmac.new(key, f"team:{sub_id}".encode(), hashlib.sha256).hexdigest()[:32] + "/"
 
 
+def free_emails(subs: list[dict]) -> list[str]:
+    return [e for s in subs if s["plan"] == "free" for e in s["emails"]]
+
+
 def mode_daily():
     feed, archive = load_site()
-    subs = subscribers()
+    subs = subscribers() if ENV("STRIPE_KEY") else []
     weekly_day = NOW.weekday() == 0  # Monday
     msgs, students_to_check = [], []
     for s in subs:
+        if s["plan"] == "free":
+            continue  # the free weekly email is built once for both free lists, below
         weekly = s["frequency"] == "weekly"
         if weekly and not weekly_day:
             continue
@@ -221,9 +236,18 @@ def mode_daily():
         for e in s["emails"]:
             msgs.append({"to": [e], "subject": subject, "html": body, "text": text,
                          "headers": {"List-Unsubscribe": f"<{portal}>"}})
-    send(msgs)
+    if msgs:
+        send(msgs)
     if students_to_check:
         print(f"Student plans without an academic email (please review in Stripe): {len(students_to_check)}", file=sys.stderr)
+    if weekly_day:
+        rising.mode_weekly(NOW.date(), free_emails(subs), feed, archive)
+
+
+def mode_weekly_check():
+    feed, archive = load_site()
+    subs = subscribers() if ENV("STRIPE_KEY") else []
+    rising.mode_weekly(NOW.date(), free_emails(subs), feed, archive, check=True)
 
 
 def mode_team_api():
@@ -246,8 +270,7 @@ def mode_team_api():
 
 def mode_preview():
     feed, archive = load_site()
-    samples = [
-        {"id": "sub_preview_free", "plan": "free", "emails": ["free@example.com"], "keywords": [], "frequency": "weekly", "name": ""},
+    samples = [  # the free weekly email has its own samples, written at the end
         {"id": "sub_preview_pro", "plan": "pro", "emails": ["pro@example.com"], "keywords": ["quantum", "robot", "battery"], "frequency": "daily", "name": ""},
     ]
     msgs = []
@@ -257,11 +280,15 @@ def mode_preview():
         print(f"{s['plan']}: {subject}", file=sys.stderr)
     os.environ.pop("RESEND_API_KEY", None)
     send(msgs)
+    rising.mode_preview(feed=feed, archive=archive)
 
 
 if __name__ == "__main__":
     mode = (sys.argv[1:] or ["preview"])[0]
-    if mode in ("daily", "team-api") and not ENV("STRIPE_KEY"):
+    if mode == "team-api" and not ENV("STRIPE_KEY"):
         print(f"{mode}: STRIPE_KEY not set, skipping.", file=sys.stderr)
         sys.exit(0)
-    {"daily": mode_daily, "team-api": mode_team_api, "preview": mode_preview}[mode]()
+    if mode == "daily" and not ENV("STRIPE_KEY") and rising.follower_mode() == "off":
+        print("daily: STRIPE_KEY not set and WEEKLY_FOLLOWERS is off, skipping.", file=sys.stderr)
+        sys.exit(0)
+    {"daily": mode_daily, "weekly-check": mode_weekly_check, "team-api": mode_team_api, "preview": mode_preview}[mode]()
