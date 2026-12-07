@@ -134,6 +134,14 @@ MIT. Nascent is built on MCT (Media Collection Tool). Articles remain the proper
 
 Every term that becomes a Nascent signal gets a permanent page at `/signals/<slug>/` (listed at `/signals/` and in the sitemap). The history is kept in `data/signals.json` for 180 days, and Claude writes a one-sentence explainer for each new signal.
 
+**What counts as a signal** (`scripts/enrich.py`). A term from a headline becomes a signal only when it:
+
+- reads as the name of one thing. Pairs built on verbs and filler ("look like", "model built"), headline formats ("deep dive"), people, organisations and places ("air force", "san francisco") and household names are never candidates;
+- appears in at least three different stories from three source families, in at least two of the three kinds of source: research, code and discussion. News coverage doesn't count towards that, the same headline from several feeds counts once, and TechCrunch counts as news;
+- is not already mostly a news story, and is rising rather than always around.
+
+For anything that still gets through, add the exact term to [`scripts/signal_stoplist.txt`](scripts/signal_stoplist.txt). It is skipped from the next publish and its signal page is removed. The tests in `tests/test_signals.py` hold the real junk terms that prompted these rules.
+
 `scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky and X has secrets set. It picks the strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page with UTM tags. To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
 
 ## Follow a topic by email
@@ -156,7 +164,7 @@ python3 scripts/rising.py preview    # writes digest-preview/rising-*.html; open
 Tests (standard library and Node only, nothing to install):
 
 ```bash
-python3 -m unittest discover -s tests -v     # weekly email selection, the job's off/dry-run/send switch, built pages
+python3 -m unittest discover -s tests -v     # signal filter, weekly email selection, the job's off/dry-run/send switch, built pages
 cd worker && node --test test/               # tokens, opt-in, unsubscribe, the HTTP endpoint (Node 22.13+)
 ```
 

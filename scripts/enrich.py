@@ -207,46 +207,203 @@ MAINSTREAM = {"the-verge", "wired-science", "wired-ai", "techcrunch", "ars", "ar
               "new-scientist", "the-register", "the-conversation", "stat-news", "venturebeat-ai"}
 STAGE = {"research": "paper", "solution": "code", "launch": "code", "discussion": "talk", "insight": "talk",
          "learn": "talk", "news": "news"}
-GENERIC = set("""language models language model large language machine learning deep learning open source artificial intelligence
-neural networks neural network reinforcement learning computer vision data science new study study finds researchers
-paper code release model release state art real world case study""".split("\n"))
+# Sources whose kind is "launch" (they sit on the Launches tab) but which are newsrooms: a TechCrunch story about a
+# company is press coverage, not something a builder shipped. Counting it as "code" let news stories pass as signals.
+NEWSROOMS = {"techcrunch"}
+EVIDENCE = ("paper", "code", "talk")  # the three independent kinds of source the product promises: research, code, discussion
+
+
+def stage_of(a: dict) -> str:
+    """Which kind of evidence an archived story is: paper, code, talk or news."""
+    return "news" if a.get("sid") in NEWSROOMS else STAGE.get(a.get("k"), "news")
+
+
+# Phrases that are always around, so never a signal.
+GENERIC = {
+    "language models", "language model", "large language", "machine learning", "deep learning", "open source",
+    "artificial intelligence", "neural networks", "neural network", "reinforcement learning", "computer vision",
+    "data science", "new study", "study finds", "paper code", "model release", "state art", "real world",
+    "case study", "programming language", "programming languages", "foundation model", "foundation models",
+    "training data", "quantum computing", "quantum computer", "quantum computers", "health care", "supply chain",
+    "solar system", "solar power", "video games", "web browser", "web search", "smart home", "human brain",
+    "brain cells", "cancer cells", "stem cells", "breast cancer", "prostate cancer", "pancreatic cancer",
+    "monte carlo", "error correction", "dark matter", "fossil fuels", "linux kernel",
+}
 GENERIC_WORDS = set("""model models data system systems learning paper study research approach method methods results
 analysis framework based using toward towards network networks via benchmark dataset agent agents tool tools language
 large small new first open source code app apps time world people year years technology tech science scientists
-llm llms gpt api apis""".split())
+llm llms gpt api apis design""".split())
 
 # Household names and permanent topics: always in the news, so never an "early" signal on their own.
 ESTABLISHED = set("""github gitlab openai anthropic deepmind google alphabet microsoft apple meta facebook amazon aws nvidia
 intel amd tesla spacex nasa esa jaxa isro starship starlink chatgpt claude gemini copilot grok xai youtube tiktok
 linkedin reddit wikipedia huggingface hugging face samsung huawei tsmc arm qualcomm ibm oracle netflix uber
-openai's stackoverflow iphone ipad android windows linux macos ios""".split()) | {
+openai's stackoverflow iphone iphones ipad android windows linux macos ios freebsd wordpress whatsapp instagram
+doordash paypal airbnb spotify shopify salesforce crowdstrike cloudflare techcrunch covid-19 genai""".split()) | {
     "elon musk", "sam altman", "jensen huang", "sundar pichai", "satya nadella", "mark zuckerberg", "tim cook",
     "dario amodei", "demis hassabis", "climate change", "global warming", "artificial intelligence", "hugging face",
     "united states", "white house", "silicon valley", "supreme court", "european union", "data centers",
-    "data center", "stock market", "wall street", "social media", "electric vehicles", "renewable energy",
-    "nuclear power", "space station", "mars rover", "james webb", "webb telescope", "black holes", "black hole",
+    "data center", "data centres", "data centre", "stock market", "wall street", "social media",
+    "electric vehicles", "renewable energy", "nuclear power", "space station", "mars rover", "james webb",
+    "webb telescope", "black holes", "black hole", "black friday", "big tech",
 }
+
+# ---- words that are never part of the *name* of a technology -------------------------------------------------
+# A signal is a noun phrase that names one thing ("speculative decoding", "post-quantum cryptography"). Headlines
+# are full of two-word runs that are not names at all: a verb and its object ("look like", "model built", "take
+# some"), a headline format ("deep dive", "look back", "preliminary study"), an organisation or a job title
+# ("air force", "ceo jensen") or a place ("san francisco"). They repeat across unrelated stories, so they used to
+# score like signals. A pair containing any word below is not a candidate. Keep these lists to words that would
+# be wrong in *any* technology name; one-off phrases go in scripts/signal_stoplist.txt instead.
+_VERBS = """look take make get give go come keep let put say see seem tell think try turn want need help know become
+bring find shut raise launch announce release unveil reveal win lose hit cut push pull move buy sell pay plan warn
+send boost ship start stop end begin ask feel leave meet happen hold write watch wait spend grow offer
+expect claim fail fix break kill hate love add drop join beat miss pick challenge explain introduce discover create
+work show like"""
+_VERB_FORMS = """took taken made got gotten gave given went gone came kept said saw seen told thought knew known
+became brought found won lost built sent began begun left meant met led held wrote written grew grown broke broken
+paid sold bought felt goes does did done doing being been am could would should may might must shall means meant leads leading
+getting putting letting cutting hitting shutting winning planning stopping dropping shipping"""
+_FILLER = """like where which whose whom i me my he she him us if then so because while during between against
+without within through across around among per every each other another such own same too very also still even
+only ever never always often already yet again away back down off some any many much few several both either
+neither less least enough rather quite almost maybe perhaps first
+three four five six seven eight nine ten hundred thousand million billion trillion second third next last latest
+past today tomorrow yesterday tonight week weeks weekly month months monthly yearly annual day days daily hour hours
+minute minutes decade decades century monday tuesday wednesday thursday friday saturday sunday january february
+april june july august september october november december
+big little huge major minor good better best bad worse worst great easy easier simple simpler true false right
+wrong entire main top cheap expensive nice popular famous important possible impossible different similar
+various certain recent former ordinary historical surprising amazing incredible serious real old older young"""
+# How a headline is framed, not what it is about.
+_EDITORIAL = """dive recap roundup review reviews study studies report reports tutorial explained explainer
+introduction intro overview update updates interview podcast episode part edition thoughts notes tips tricks ways
+reasons thing things questions answers story stories news announcement preview faq ama opinion editorial essay
+lessons retrospective postmortem breakthrough preliminary exclusive breaking deals sale started mystery researchers
+scientists experts"""
+# People, organisations, money and politics: real, often in the news, and not a technology.
+_PEOPLE_ORGS = """ceo cto cfo coo founder cofounder chief president senator governor minister mayor professor
+force army navy military police pentagon ministry congress senate parliament court government federal national
+university college institute inc corp ltd llc company companies startup startups employees
+scandal lawsuit sues sued ipo acquisition acquires investors valuation funding stock stocks shares layoffs filing
+billionaire sources"""
+_PLACES = """san francisco los angeles york london paris berlin tokyo beijing shanghai seoul delhi mumbai bangalore
+lagos nairobi dubai singapore sydney toronto boston seattle austin chicago texas california florida washington
+america american americans europe european africa african asia asian china chinese india indian russia russian
+ukraine ukrainian japan japanese korea korean germany german france french britain british israel israeli iran
+iranian taiwan taiwanese canada canadian australia australian brazil brazilian mexico mexican usa"""
+
+
+def _with_endings(verbs: str) -> set:
+    """look -> look, looks, looked, looking. Over-generating a non-word ("goed") is harmless; the two real nouns it
+    would catch by accident are taken back out."""
+    out = set()
+    for v in verbs.split():
+        stem = v[:-1] if v.endswith("e") else v
+        out |= {v, v + "s", stem + "ed", stem + "ing"}
+    return out - {"seed", "working"}
+
+
+NOT_A_NAME = (_with_endings(_VERBS) | set(_VERB_FORMS.split()) | set(_FILLER.split()) | set(_EDITORIAL.split())
+              | set(_PEOPLE_ORGS.split()) | set(_PLACES.split()))
+# Words ending in -ly are adverbs ("surprisingly simple", "huang reportedly") apart from these few nouns.
+LY_NOUNS = {"assembly", "webassembly", "anomaly", "supply", "family", "monopoly", "poly", "butterfly", "firefly"}
+VERSION = re.compile(r"v?\d+(\.\d+)*[a-z]?")  # "v1.0", "2.5", "v2": a version number, not a name
+
+
+def _stoplist() -> set:
+    """scripts/signal_stoplist.txt: exact terms the rules above let through. One per line, # for comments."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signal_stoplist.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {" ".join(l.split("#", 1)[0].lower().split()) for l in f} - {""}
+    except OSError:
+        return set()
+
+
+STOPLIST = _stoplist()
+
+
+def name_word(w: str) -> bool:
+    """Could this word be part of the name of a technology?"""
+    if len(w) <= 2 or w in TSTOP or w in NOT_A_NAME or "'" in w or "’" in w:
+        return False
+    return not (w.endswith("ly") and len(w) > 4 and w not in LY_NOUNS)
+
+
+def is_term(term: str) -> bool:
+    """True when `term` (one word or two, lower case) could be a signal: the name of one specific, not-yet-household
+    thing. Used when terms are pulled out of headlines and again to clear old junk out of the signal history."""
+    words = term.split()
+    if not words or len(words) > 2 or term in STOPLIST or term in GENERIC or term in ESTABLISHED:
+        return False
+    if all(w in ESTABLISHED or w in GENERIC_WORDS for w in words):
+        return False  # a household name (or two of them, e.g. "spacex starship") isn't an early signal
+    if len(words) == 1:
+        return len(term) >= 3 and term not in TSTOP and term not in NOT_A_NAME and not VERSION.fullmatch(term)
+    return all(name_word(w) for w in words)
 
 
 def family(sid: str) -> str:
     return sid.split("-")[0]
 
 
+# Letters in any alphabet, so "Pokémon" isn't cut into "pok mon"; apostrophes stay inside, so "don't" isn't "don".
+WORD = re.compile(r"[^\W\d_](?:[\w+\-.'’]*[^\W_]|\+*)?")
+POSSESSIVE = re.compile(r"['’]s$", re.I)
+BREAK = re.compile(r"[:;,!?|()\[\]{}\"“”«»…&/]|\s[-–—]+\s|\.\s")  # a pair of words doesn't reach across punctuation
+
+
 def terms_of(title: str) -> set:
-    raw = re.findall(r"[A-Za-z][A-Za-z0-9+\-.]*[A-Za-z0-9+]|[A-Za-z]", title)
-    low = [w.lower() for w in raw]
     out = set()
-    for a, b in zip(low, low[1:]):
-        if a in TSTOP or b in TSTOP or a in GENERIC_WORDS and b in GENERIC_WORDS:
-            continue
-        if len(a) > 2 and len(b) > 2:
-            out.add(f"{a} {b}")
-    for w, lw in zip(raw, low):
-        # model/product-like names: digits mixed with letters (gpt-5, v4) or CamelCase (DeepSeek); not bare acronyms
-        distinctive = (re.search(r"\d", w) and re.search(r"[a-z]", lw) and len(lw) >= 4) or re.search(r"[a-z][A-Z]", w)
-        if distinctive and lw not in GENERIC_WORDS and lw not in TSTOP and len(lw) >= 3:
-            out.add(lw)
-    return {t for t in out if t not in GENERIC}
+    for part in BREAK.split(title):
+        raw = [POSSESSIVE.sub("", w) for w in WORD.findall(part)]
+        low = [w.lower() for w in raw]
+        for a, b in zip(low, low[1:]):
+            if is_term(f"{a} {b}"):
+                out.add(f"{a} {b}")
+        for w, lw in zip(raw, low):
+            # model/product-like names: digits mixed with letters (gpt-5, v4) or CamelCase (DeepSeek); not bare acronyms
+            distinctive = (re.search(r"\d", w) and re.search(r"[a-z]", lw) and len(lw) >= 4) or re.search(r"[a-z][A-Z]", w)
+            if distinctive and lw not in GENERIC_WORDS and is_term(lw):
+                out.add(lw)
+    return out
+
+
+def distinct_stories(docs: list) -> list:
+    """One entry per story. The archive is built up over many runs, so the same paper can be in it from arXiv and
+    from Hugging Face Papers, and a paper and the forum thread about it share a headline. Those are one piece of
+    evidence, not two. Near-identical headlines are grouped; the most original source (research first) stands for
+    the group."""
+    groups = []
+    for a in sorted(docs, key=lambda a: (KIND_RANK.get(a.get("k"), 9), a.get("p", ""), a.get("id", ""))):
+        toks = title_tokens(a["t"])
+        for g in groups:
+            if toks and len(toks & g[0]) / len(toks | g[0]) >= 0.6:
+                break
+        else:
+            groups.append((toks, a))
+    return [a for _, a in groups]
+
+
+def evidence(docs: list) -> dict | None:
+    """Does a term have the evidence the product promises: seen in more than one independent kind of source
+    (research, code, discussion), not just repeated by one feed or carried by the press?
+
+    Returns the facts the score needs, or None when the term doesn't qualify:
+      - at least 3 different stories, from at least 3 different source families
+      - in at least 2 of the 3 kinds: paper, code, talk. News coverage doesn't count towards this, and a headline
+        repeated across feeds counts once. So one press story plus the threads about it never qualifies.
+      - not mostly a news story already (under half of its stories are from newsrooms)"""
+    stories = distinct_stories(docs)
+    fams = {family(a["sid"]) for a in stories}
+    counts = Counter(stage_of(a) for a in stories)
+    kinds = {k for k in EVIDENCE if counts[k]}
+    if len(stories) < 3 or len(fams) < 3 or len(kinds) < 2:
+        return None
+    if counts["news"] / len(stories) >= 0.5:
+        return None
+    return {"stories": stories, "families": fams, "stages": {k for k in (*EVIDENCE, "news") if counts[k]}, "counts": counts}
 
 
 def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
@@ -273,18 +430,16 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
                     last7[t] += 1
     scored = []
     for t, docs in by_term.items():
-        if t in ESTABLISHED or all(w in ESTABLISHED or w in GENERIC_WORDS for w in t.split()):
-            continue  # a household name (or two of them, e.g. "spacex starship") isn't an early signal
+        if not is_term(t):
+            continue
         if span >= 14 and total30[t] and last7[t] / total30[t] < 0.35:
             continue
-        fams = {family(a["sid"]) for a in docs}
-        stages = {STAGE.get(a["k"], "news") for a in docs}
-        if len(docs) < 3 or len(fams) < 3 or len(stages) < 2 or len(docs) / n_docs > 0.03:
+        if len(docs) / n_docs > 0.03:
             continue
-        if not stages & {"paper", "code"}:
-            continue  # nascent ideas start with researchers or builders, not newsrooms
-        if sum(STAGE.get(a["k"]) == "news" for a in docs) / len(docs) >= 0.5:
-            continue  # already mostly a news story
+        ev = evidence(docs)
+        if not ev:
+            continue
+        docs, fams, stages = ev["stories"], ev["families"], ev["stages"]
         main = [a for a in docs if a["sid"] in MAINSTREAM]
         main_share = len(main) / len(docs)
         recent3 = sum(a["p"] >= iso_ago(days=3) for a in docs) / len(docs)
@@ -295,19 +450,21 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
         score *= 1 - 0.75 * main_share
         if "paper" in stages and "news" not in stages:
             score *= 1.1  # the sweet spot: research and builders are on it, newsrooms aren't yet
-        scored.append((min(round(score), 99), t, docs, stages, fams, main, seen))
-    scored.sort(key=lambda x: -x[0])
+        scored.append((min(round(score), 99), t, docs, ev["counts"], fams, main, seen))
+    scored.sort(key=lambda x: (-x[0], x[1]))
     picked, used = [], set()
-    for sc, t, docs, stages, fams, main, seen in scored:
+    for sc, t, docs, counts, fams, main, seen in scored:
         ids = frozenset(a["id"] for a in docs)
         words = set(t.split())
         if any(len(ids & u) / len(ids) > 0.6 for u in used) or any(words & set(p["term"].split()) and p["term"] in t for p in picked):
             continue  # same story under a different phrase
+        if any(p["term"] in (t + "s", t[:-1] if t.endswith("s") else None) for p in picked):
+            continue  # singular and plural of a term already picked ("coding agent", "coding agents")
         used.add(ids)
         docs_sorted = sorted(docs, key=lambda a: a["p"])
         picked.append({
             "term": t, "score": sc, "first_seen": seen,
-            "stages": {s: sum(STAGE.get(a["k"], "news") == s for a in docs) for s in ("paper", "code", "talk", "news")},
+            "stages": {s: counts[s] for s in ("paper", "code", "talk", "news")},
             "sources": len(fams), "mentions": len(docs), "mainstream": len(main) > 0,
             "topics": signal_topics(docs),
             "items": [{"id": a["id"], "t": a["t"], "u": a["u"], "s": a["s"], "k": a["k"], "p": a["p"]} for a in docs_sorted[-6:]][::-1],
@@ -369,6 +526,6 @@ def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> li
         h["items"] = sorted(merged, key=lambda x: x.get("p", ""), reverse=True)[:12]
         hist[slug] = h
     cutoff = (NOW - timedelta(days=keep_days)).strftime("%Y-%m-%d")
-    generic = lambda t: t in ESTABLISHED or all(w in ESTABLISHED or w in GENERIC_WORDS for w in t.split())
-    out = [h for h in hist.values() if h.get("last_flagged", "") >= cutoff and not generic(h.get("term", ""))]
+    # Terms flagged under older, looser rules ("look like", "air force") lose their page on the next publish.
+    out = [h for h in hist.values() if h.get("last_flagged", "") >= cutoff and is_term(h.get("term", ""))]
     return sorted(out, key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-      - name: Site and weekly email (Python)
+      - name: Signal filter, site and weekly email (Python)
         run: python -m unittest discover -s tests -v
       - name: Follow endpoint (Node, no dependencies)
         run: node --test test/
