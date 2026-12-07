@@ -15,7 +15,7 @@ Modes:
 Secrets (GitHub Actions):
   STRIPE_KEY       a Stripe *restricted* key with read-only access (Customers, Subscriptions, Checkout Sessions, Prices)
   RESEND_API_KEY   sends the emails (no key: digests are written to ./digest-preview/ instead of sent)
-  DIGEST_FROM      e.g. "Nascent <digest@nascent.news>" (a sender on a domain verified in Resend)
+  DIGEST_FROM      e.g. "Nascent <signals@nascent.today>" (a sender on a domain verified in Resend)
   ARCHIVE_KEY      random secret used to derive private Team API addresses
 """
 from __future__ import annotations

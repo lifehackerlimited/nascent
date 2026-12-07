@@ -1,6 +1,6 @@
 # Nascent
 
-**Technology, at the moment it's born.** Catch it before it hits the mainstream at [nascent.news](https://nascent.news). A free, open-source media outlet for the frontier: the latest **research, news, analysis, open-source solutions, launches, learning material and community discussion** on emerging technology, collected from ~140 public sources every few hours and presented in one calm, fast feed.
+**Technology, at the moment it's born.** Catch it before it hits the mainstream at [nascent.today](https://nascent.today). A free, open-source media outlet for the frontier: the latest **research, news, analysis, open-source solutions, launches, learning material and community discussion** on emerging technology, collected from ~140 public sources every few hours and presented in one calm, fast feed.
 
 Built on **MCT (Media Collection Tool)**. No server, no database and no ads. Google Analytics (via Tag Manager) loads only after a visitor accepts the cookie banner. It runs entirely on **GitHub Actions + GitHub Pages**, for free.
 
@@ -39,7 +39,7 @@ Secrets go in **Settings → Secrets and variables → Actions → Secrets**. Th
 |---|---|
 | `ANTHROPIC_API_KEY` | AI "why it matters" lines and the daily brief (`scripts/summarize.py`, Claude Opus 5.5 by default; set the variable `NASCENT_AI_MODEL` to change model) |
 | `STRIPE_KEY` | Email digests and Team API feeds. Use a Stripe **restricted key** with *read* access to Customers, Subscriptions, Checkout Sessions and Prices only |
-| `RESEND_API_KEY` + variable `DIGEST_FROM` | Sending digests (e.g. `Nascent <digest@nascent.news>`, on a domain verified in Resend) |
+| `RESEND_API_KEY` + variable `DIGEST_FROM` | Sending digests (e.g. `Nascent <signals@nascent.today>`; the domain `nascent.today` must be verified in Resend) |
 | `ARCHIVE_KEY` | The private 180-day archive for Team plans. Any long random string: `openssl rand -hex 32 \| gh secret set ARCHIVE_KEY` |
 | `OPENALEX_API_KEY` | Reliable scholarly search (anonymous OpenAlex search is often throttled) |
 | `PRODUCTHUNT_TOKEN` | Product Hunt votes and topics (otherwise the public RSS feed) |
