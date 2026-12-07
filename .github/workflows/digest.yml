@@ -1,12 +1,36 @@
 name: Email digests
 
+# Every morning: daily digests for paid subscribers who chose daily (scripts/digest.py).
+# Mondays as well: weekly digests for paid subscribers who chose weekly, and the ONE free weekly email
+# (scripts/rising.py). That email goes to free weekly digest subscribers (the Stripe list) and, when the repository
+# variable WEEKLY_FOLLOWERS allows it, to people who follow a topic (the follow endpoint's list). The two lists are
+# merged by address, so nobody gets two.
+#
+# WEEKLY_FOLLOWERS (Settings → Secrets and variables → Actions → Variables):
+#   unset / off   followers are not read and not emailed (the default). Digest subscribers get their email as always.
+#   dry-run       followers are read, their emails are built and counted in the log, and none of them is sent.
+#   send          followers get the weekly email too.
+#
+# Run workflow → "weekly-check" builds the free weekly email for the real lists on any day, prints the counts and
+# sends nothing at all. "daily" is the same job the schedule runs, and it does send.
+
 on:
   schedule:
-    - cron: "7 7 * * *"   # every morning, ~07:00 UK time (08:00 in summer); weekly digests go out on Mondays
+    - cron: "7 7 * * *"   # every morning, ~07:00 UK time (08:00 in summer); weekly emails go out on Mondays
   workflow_dispatch:
+    inputs:
+      job:
+        description: "weekly-check builds the free weekly email and sends nothing; daily is the real scheduled job and sends"
+        type: choice
+        options: [weekly-check, daily]
+        default: weekly-check
 
 permissions:
   contents: read
+
+concurrency:
+  group: email-digests
+  cancel-in-progress: false
 
 jobs:
   send:
@@ -20,9 +44,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Send digests
-        run: python scripts/digest.py daily
+        run: python scripts/digest.py "$JOB"
         env:
+          JOB: ${{ github.event_name == 'workflow_dispatch' && inputs.job || 'daily' }}
           STRIPE_KEY: ${{ secrets.STRIPE_KEY }}            # Stripe restricted key, read-only
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          DIGEST_FROM: ${{ vars.DIGEST_FROM }}             # e.g. Nascent <digest@nascent.today>
+          DIGEST_FROM: ${{ vars.DIGEST_FROM }}             # e.g. Nascent <signals@nascent.today>
           ARCHIVE_KEY: ${{ secrets.ARCHIVE_KEY }}
+          WEEKLY_FOLLOWERS: ${{ vars.WEEKLY_FOLLOWERS }}   # off | dry-run | send: followers in the free weekly email
+          FOLLOW_EXPORT_KEY: ${{ secrets.FOLLOW_EXPORT_KEY }}   # same value as the worker's EXPORT_KEY

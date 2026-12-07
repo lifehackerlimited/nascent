@@ -1,0 +1,29 @@
+# Terms that must never be a Nascent signal, one per line (lower case, as shown on the signal page).
+#
+# The rules in scripts/enrich.py already reject most junk: phrases built on verbs and filler ("look like",
+# "model built"), headline formats ("deep dive"), people, organisations and places ("air force", "san francisco"),
+# household names, and anything not seen in two of research / code / discussion. This list is for what still gets
+# through. A term added here is skipped from the next publish (every 3 hours) and its signal page is removed.
+#
+# Add the exact term. If you find yourself adding several that share a word which could never be part of a
+# technology's name, add that word to the lists in enrich.py instead.
+
+# everyday phrases that repeat across unrelated stories
+health records
+electronic health
+bug reports
+bank accounts
+api keys
+math problems
+remote access
+customer data
+private chats
+parental controls
+
+# fragments of a longer phrase or a single headline
+agentic data
+quasi-polynomial quantum
+
+# people and events
+alice huang
+cop31

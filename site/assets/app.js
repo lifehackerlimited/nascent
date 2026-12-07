@@ -480,6 +480,13 @@ function renderSignals() {
     }
     ol.append(li);
   }
+  // Follow by email (only when the follow endpoint is configured; see scripts/build.py follow_endpoint()).
+  const panel = ol.closest(".panel");
+  if ((window.NASCENT_CONFIG || {}).follow && panel && !$(".signal-follow", panel)) {
+    const a = el("a", "signal-follow", "Email me when signals rise");
+    a.href = "signals/#follow";
+    panel.append(a);
+  }
 }
 
 function searchFor(term) {

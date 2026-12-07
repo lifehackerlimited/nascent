@@ -69,7 +69,8 @@ NAME = CFG["site_name"]
 BASE = (os.environ.get("SITE_URL") or CFG["site_url"]).rstrip("/")  # SITE_URL overrides for local testing
 ABS = (urllib.parse.urlparse(BASE).path.rstrip("/") or "") + "/"  # e.g. "/nascent/" or "/"
 NOW = datetime.now(timezone.utc)
-UPDATED = "23 November 2026"
+UPDATED = "23 November 2026"          # terms
+PRIVACY_UPDATED = "7 December 2026"   # privacy policy
 P = CFG["plans"]
 CUR = P["currency"]
 KIND_ONE = {"research": "Research", "news": "News", "insight": "Insight", "solution": "Solution",
@@ -82,9 +83,19 @@ def gtm_id() -> str:
     return g if re.fullmatch(r"GTM-[A-Z0-9]+", g) else ""
 
 
+def follow_endpoint() -> str:
+    """Address of the follow-a-topic endpoint (worker/), or "" when the feature is off.
+    Off by default: with no endpoint the follow forms aren't put on any page. FOLLOW_ENDPOINT overrides for local testing."""
+    u = (os.environ.get("FOLLOW_ENDPOINT") or (CFG.get("follow") or {}).get("endpoint") or "").strip().rstrip("/")
+    ok = re.fullmatch(r"https://[a-z0-9.-]+(:\d+)?(/[A-Za-z0-9/_-]*)?|http://(localhost|127\.0\.0\.1)(:\d+)?", u)
+    return u if ok else ""
+
+
 def csp() -> str:
     gc = (CFG.get("analytics") or {}).get("goatcounter", "").strip()
     script, img, connect = "'self'", "'self' data:", "'self'"
+    if follow_endpoint():  # the follow form posts here, and nowhere else
+        connect += " " + "{0.scheme}://{0.netloc}".format(urllib.parse.urlparse(follow_endpoint()))
     if gc:
         script += " https://gc.zgo.at"
         img += f" https://{gc}.goatcounter.com"
@@ -107,7 +118,10 @@ def analytics_tag() -> str:
     return "\n  ".join(tags)
 
 
-def meta(title: str, desc: str, path: str, noindex: bool = False) -> str:
+def meta(title: str, desc: str, path: str, noindex: bool = False, social: dict | None = None) -> str:
+    """`social` overrides what link previews show: {"title", "desc", "type", "alt"} (each optional)."""
+    social = social or {}
+    og_title, og_desc = social.get("title") or title, social.get("desc") or desc
     url = BASE + "/" + path.lstrip("/")
     og = f"{BASE}/assets/og.png"
     has_og = os.path.exists(os.path.join(SITE, "assets", "og.png"))
@@ -119,11 +133,13 @@ def meta(title: str, desc: str, path: str, noindex: bool = False) -> str:
         f'<meta name="description" content="{E(desc)}">',
         f'<link rel="canonical" href="{E(url)}">',
         f'<meta property="og:site_name" content="{E(NAME)}">',
-        f'<meta property="og:title" content="{E(title)}">',
-        f'<meta property="og:description" content="{E(desc)}">',
+        f'<meta property="og:title" content="{E(og_title)}">',
+        f'<meta property="og:description" content="{E(og_desc)}">',
         f'<meta property="og:url" content="{E(url)}">',
-        '<meta property="og:type" content="website">',
+        f'<meta property="og:type" content="{E(social.get("type") or "website")}">',
         f'<meta name="twitter:card" content="{"summary_large_image" if has_og else "summary"}">',
+        f'<meta name="twitter:title" content="{E(og_title)}">',
+        f'<meta name="twitter:description" content="{E(og_desc)}">',
         f'<link rel="icon" href="{ABS}assets/icon.svg" type="image/svg+xml">',
         f'<link rel="manifest" href="{ABS}manifest.webmanifest">',
         '<meta name="theme-color" content="#0a0c11">',
@@ -135,6 +151,7 @@ def meta(title: str, desc: str, path: str, noindex: bool = False) -> str:
     ]
     if has_og:
         lines.append(f'<meta property="og:image" content="{E(og)}">')
+        lines.append(f'<meta property="og:image:alt" content="{E(social.get("alt") or NAME + ": " + CFG["tagline"])}">')
     if noindex:
         lines.append('<meta name="robots" content="noindex">')
     tag = analytics_tag()
@@ -161,7 +178,7 @@ def footer() -> str:
   </footer>"""
 
 
-def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scripts: tuple = ()) -> None:
+def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scripts: tuple = (), social: dict | None = None) -> None:
     ov = TITLES.get(_norm_key(path))
     if isinstance(ov, dict):
         title = _override(ov.get("title")) or title
@@ -172,7 +189,7 @@ def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scr
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {meta(title, desc, path, noindex)}{sc}
+  {meta(title, desc, path, noindex, social)}{sc}
 </head>
 <body class="subpage">
   <a class="skip" href="#main">Skip to content</a>
@@ -241,6 +258,53 @@ def company_line() -> str:
         bits.append(f"Registered office: {E(c['registered_office'])}")
     bits.append(f'<a href="mailto:{E(c["email"])}">{E(c["email"])}</a>')
     return " · ".join(bits)
+
+
+# ------------------------------------------------------------------ follow a topic by email
+FOLLOW_ID = re.compile(r"all|topic:[a-z0-9-]{1,40}|signal:[a-z0-9-]{1,60}")  # same shapes the endpoint accepts
+
+
+def follow_form(topic_id: str, label: str, anchor: bool = False) -> str:
+    """One-field form: "Email me when <label> signals rise". Returns "" while the feature is switched off
+    (no follow.endpoint in config.json), so pages are unchanged until then. Submitted by assets/follow.js."""
+    if not follow_endpoint() or not FOLLOW_ID.fullmatch(topic_id):
+        return ""
+    fid = "follow-" + re.sub(r"[^a-z0-9]+", "-", topic_id)
+    what = f"<b>{E(label)}</b> signals rise" if topic_id != "all" else "<b>new signals</b> rise"
+    return f"""<form class="follow"{' id="follow"' if anchor else ''} data-follow data-topic="{E(topic_id)}" method="post">
+        <label for="{fid}">Email me when {what}</label>
+        <div class="follow-row">
+          <input id="{fid}" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
+          <button class="btn btn-primary" type="submit">Follow</button>
+        </div>
+        <div class="follow-hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+        <p class="follow-note">One email a week at most. We'll send a link to confirm first, and every email has a one-click unsubscribe. <a href="{ABS}privacy/#follow">What we store</a></p>
+        <p class="follow-status" role="status" aria-live="polite" hidden></p>
+      </form>"""
+
+
+def follow_scripts() -> tuple:
+    return ("follow.js",) if follow_endpoint() else ()
+
+
+def build_follow_pages():
+    """Where the links in follow emails land (the endpoint redirects here). Not indexed, not in the sitemap."""
+    pages = {
+        "confirmed": ("You're following", "That's confirmed.",
+                      "You'll get one email a week at most, with what rose that week and the topics you follow first. Every email has a one-click unsubscribe link."),
+        "unsubscribed": ("Unsubscribed", "You're unsubscribed.",
+                         "We've deleted your email address. You won't hear from us again unless you follow a topic again."),
+        "invalid": ("Link expired", "That link has expired or was already used.",
+                    "If you already confirmed, you're all set. Otherwise, follow the topic again and we'll send a fresh link. Confirmation links work for 7 days."),
+    }
+    for slug, (eyebrow, h1, text) in pages.items():
+        body = f"""    <section class="page-hero">
+      <p class="eyebrow">{E(eyebrow)}</p>
+      <h1>{E(h1)}</h1>
+      <p class="lede">{E(text)}</p>
+      <div class="btn-row"><a class="btn btn-primary" href="{ABS}signals/">See what's rising now</a><a class="btn" href="{ABS}">Open the live feed</a></div>
+    </section>"""
+        page(f"follow/{slug}/", f"{h1.rstrip('.')} — {NAME}", text, body, noindex=True)
 
 
 # ------------------------------------------------------------------ pages
@@ -413,7 +477,7 @@ def build_legal():
     privacy = f"""    <section class="prose">
       <p class="eyebrow">Legal</p>
       <h1>Privacy policy</h1>
-      <p class="muted">Last updated {UPDATED}</p>
+      <p class="muted">Last updated {PRIVACY_UPDATED}</p>
       <p>{E(NAME)} is run by {company_line()}. We are the data controller for the personal data described here. We collect as little as possible.</p>
       <h2>Reading the site</h2>
       <p>You don't need an account to read {E(NAME)}. {READ_COOKIES} Saved stories, followed topics, muted sources, your theme and your <b>For you</b> preferences are stored in your browser's local storage on your device only. They're never sent to us, and you can clear them at any time from the <a href="{ABS}account/">account page</a>.</p>
@@ -426,6 +490,20 @@ def build_legal():
         <li><b>GitHub</b> runs the automated jobs that build the site and send digests.</li>
       </ul>
       <p>These providers may process data in the United States under the UK International Data Transfer Addendum, the UK–US Data Bridge or equivalent safeguards. We keep subscription and billing records for up to 6 years after your subscription ends to meet UK tax law, then delete them.</p>
+      <h2 id="follow">Following a topic by email</h2>
+      <p>On topic and signal pages you can ask us to email you when signals rise. You give us your email address and nothing else. We then send you one email asking you to confirm. You're only added to the list when you click the link in it. If you don't, we delete your address within 7 days.</p>
+      <p>This is all we store about you:</p>
+      <ul>
+        <li>your email address</li>
+        <li>the topics and signals you chose to follow</li>
+        <li>the dates you signed up and confirmed</li>
+        <li>two random codes that make your confirm and unsubscribe links work</li>
+      </ul>
+      <p>We don't store your name, your IP address or anything about your device. (Cloudflare, like any web host, sees your IP address at the moment the form is sent, to deliver it and keep it secure.) This list is separate from paid subscriptions and is never sold, shared or used for anything else.</p>
+      <p>You get one email a week at most, on Mondays: what rose that week, with the things you follow first, and the week's top stories. It ends with one line about our paid plans. We don't send separate marketing emails.</p>
+      <p>It is the same email that free weekly digest subscribers get. If you are on both lists, we match them by email address so that you get one email, not two. That email carries both ways out: the one-click link stops the emails for the topics you follow, and the billing link cancels the free digest. Use both to stop it completely.</p>
+      <p>Every email has an unsubscribe link that works in one click, with no login. When you unsubscribe, we delete your address straight away. We don't keep it on any list afterwards.</p>
+      <p>The lawful basis is your <b>consent</b>. <b>Cloudflare</b> runs the sign-up form and stores the list, <b>Resend</b> delivers the emails, and <b>GitHub</b> runs the job that puts the weekly email together. The same safeguards for transfers outside the UK apply.</p>
       <h2>AI summaries</h2>
       <p>Some story summaries are written with an AI model (Anthropic's Claude). Only public article titles and excerpts are sent. No personal data is sent.</p>
       <h2>Your rights</h2>
@@ -508,13 +586,14 @@ def build_topics():
       <h1>{E(label)}</h1>
       <p class="lede">{E(label)} on {E(NAME)}: {len(its)} stories from {n_src} public sources, ranked by engagement and coverage and updated {E(fmt_date(FEED.get("generated", "")))}.</p>
       <div class="btn-row"><a class="btn btn-primary" href="{ABS}#topic={k}">Open the live {E(label)} feed</a><a class="btn" href="{ABS}topics/{k}/feed.xml">RSS feed</a></div>
+      {follow_form(f"topic:{k}", label)}
     </section>
     <section class="list topic-list-static">
 {chr(10).join(story(i) for i in top)}
     </section>"""
         page(f"topics/{k}/", f"{label} news and research, updated daily | {NAME}",
              f"Latest {label} research papers, news, open-source projects and launches, collected from {n_src} public sources.", body,
-             noindex=topic_is_thin(its))
+             noindex=topic_is_thin(its), scripts=follow_scripts())
         atom(f"topics/{k}/feed.xml", f"{NAME} — {label}", sorted(its, key=lambda i: i["published"], reverse=True)[:50])
     body = f"""    <section class="page-hero">
       <p class="eyebrow">Topics</p>
@@ -572,14 +651,47 @@ def active_slugs() -> set:
 
 def sparkline(history: list) -> str:
     pts = [(d, v) for d, v in history if isinstance(v, (int, float))]
-    if len(pts) < 2:
+    if not pts:
         return ""
     w, h, n = 240, 48, len(pts)
-    xy = " ".join(f"{round(i * w / (n - 1), 1)},{round(h - 4 - (v / 99) * (h - 8), 1)}" for i, (_, v) in enumerate(pts))
+    y = lambda v: round(h - 4 - (max(0, min(v, 99)) / 99) * (h - 8), 1)
+    if n == 1:  # first day as a signal: one dot, not an empty space
+        return (f'<figure class="spark"><svg viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
+                f'aria-label="Signal score {pts[0][1]} on {E(fmt_date(pts[0][0]))}">'
+                f'<circle cx="4" cy="{y(pts[0][1])}" r="3.5" fill="currentColor"/></svg>'
+                f'<figcaption>Score {pts[0][1]} on its first day as a signal, {E(fmt_date(pts[0][0]))}</figcaption></figure>')
+    xs = [round(4 + i * (w - 8) / (n - 1), 1) for i in range(n)]
+    xy = " ".join(f"{x},{y(v)}" for x, (_, v) in zip(xs, pts))
+    lo, hi = min(v for _, v in pts), max(v for _, v in pts)
     return (f'<figure class="spark"><svg viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
-            f'aria-label="Signal score from {E(fmt_date(pts[0][0]))} to {E(fmt_date(pts[-1][0]))}">'
-            f'<polyline points="{xy}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>'
-            f'<figcaption>Daily signal score, {E(fmt_date(pts[0][0]))} – {E(fmt_date(pts[-1][0]))}</figcaption></figure>')
+            f'aria-label="Signal score from {E(fmt_date(pts[0][0]))} to {E(fmt_date(pts[-1][0]))}: now {pts[-1][1]}, low {lo}, high {hi}">'
+            f'<polyline points="{xy}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
+            f'<circle cx="{xs[-1]}" cy="{y(pts[-1][1])}" r="3.5" fill="currentColor"/></svg>'
+            f'<figcaption>Daily signal score, {E(fmt_date(pts[0][0]))} – {E(fmt_date(pts[-1][0]))} · low {lo}, high {hi}</figcaption></figure>')
+
+
+def share_row(term: str, url: str) -> str:
+    """Plain share links (no third-party scripts) plus a copy-link button handled by assets/pages.js."""
+    text = f"“{term}” is a rising signal on {NAME}"
+    q = urllib.parse.quote
+    links = (("Bluesky", f"https://bsky.app/intent/compose?text={q(text + ' ' + url)}"),
+             ("X", f"https://twitter.com/intent/tweet?text={q(text)}&url={q(url, safe='')}"),
+             ("LinkedIn", f"https://www.linkedin.com/sharing/share-offsite/?url={q(url, safe='')}"))
+    a = "".join(f'<a href="{E(h)}" target="_blank" rel="noopener noreferrer">{n}</a>' for n, h in links)
+    return (f'<p class="share"><span>Share this signal</span>{a}'
+            f'<button type="button" class="share-copy" data-copy="{E(url)}">Copy link</button></p>')
+
+
+def signal_social(h: dict, term: str, is_live: bool) -> dict:
+    """What a shared signal link shows in its preview card."""
+    about = h.get("about") or f"Showing up across {h.get('sources', 0)} independent source groups before most mainstream coverage."
+    if is_live:
+        title = f"{term}: rising signal, score {h.get('score', 0)}/99"
+    else:
+        title = f"{term}: early signal, peaked at {h.get('peak', 0)}/99"
+    counts = ", ".join(f"{h['stages'][k]} {lbl.lower()}" for k, lbl in STAGE_LABEL if (h.get("stages") or {}).get(k))
+    desc = (about + (f" Seen in: {counts}." if counts else ""))[:300]
+    return {"title": f"{title} — {NAME}", "desc": desc, "type": "article", "alt": f"{NAME} signal: {term}"}
 
 
 def stage_pills(stages: dict) -> str:
@@ -608,6 +720,12 @@ def build_signals():
         about = h.get("about") or (f"“{term}” is showing up across {h.get('sources', 0)} independent source groups, "
                                    f"in research or code as well as discussion, before most mainstream news coverage.")
         q = urllib.parse.quote(h["term"])
+        form = follow_form(f"signal:{h['slug']}", term)
+        plans = (f'<a class="btn" href="{ABS}pricing/">Daily digests and Team plans</a>' if form
+                 else f'<a class="btn btn-primary" href="{ABS}pricing/">Get new signals by email</a>')
+        topic_links = "".join(f'<a href="{ABS}topics/{E(t)}/">{E(FEED["topics"][t])}</a>' for t in h.get("topics", [])
+                              if t in FEED.get("topics", {}))
+        topics_line = f'<p class="signal-topics">Part of {topic_links}</p>' if topic_links else ""
         body = f"""    <section class="page-hero">
       <p class="eyebrow"><a href="{ABS}signals/">Nascent signals</a></p>
       <h1>{E(term)}</h1>
@@ -620,8 +738,11 @@ def build_signals():
         <div><dt>Mentions (21 days)</dt><dd>{h.get("mentions", 0)}</dd></div>
       </dl>
       <p class="stages stages-lg">{stage_pills(h.get("stages", {}))}</p>
+      {topics_line}
       {sparkline(h.get("history", []))}
-      <div class="btn-row"><a class="btn btn-primary" href="{ABS}pricing/">Get new signals by email</a><a class="btn" href="{ABS}#q={q}">Search the live feed</a></div>
+      {form}
+      <div class="btn-row">{plans}<a class="btn" href="{ABS}#q={q}">Search the live feed</a></div>
+      {share_row(term, f"{BASE}/signals/{h['slug']}/")}
     </section>
     <section class="list topic-list-static">
       <h2 class="section-title">Where it's showing up</h2>
@@ -632,7 +753,8 @@ def build_signals():
       <p>A signal is a term that starts appearing across several independent kinds of source (research papers, open-source code, developer discussion) before it is mostly a news story. The score (0–99) rises with how many source groups and stages mention it and how recent and new it is, and falls as mainstream outlets pick it up. <a href="{ABS}signals/">See all signals</a>.</p>
     </section>"""
         desc = (h.get("about") or f"{term}: an early emerging-tech signal spotted by {NAME} across {h.get('sources', 0)} source groups.")[:300]
-        page(f"signals/{h['slug']}/", f"{term}: early emerging-tech signal — {NAME}", desc, body)
+        page(f"signals/{h['slug']}/", f"{term}: early emerging-tech signal — {NAME}", desc, body,
+             scripts=follow_scripts(), social=signal_social(h, term, is_live))
 
     act = [h for h in SIGNALS if h["slug"] in live]
     act.sort(key=lambda h: -h.get("score", 0))
@@ -644,7 +766,8 @@ def build_signals():
       <p class="eyebrow">Nascent signals</p>
       <h1>Ideas before they hit the mainstream</h1>
       <p class="lede">Terms spreading across research papers, open-source code and developer discussion before most news outlets cover them. Updated every hour; each signal keeps its own page.</p>
-      <div class="btn-row"><a class="btn btn-primary" href="{ABS}pricing/">Get signals by email</a><a class="btn" href="{ABS}">Open the live feed</a></div>
+      {follow_form("all", "new", anchor=True)}
+      <div class="btn-row">{'<a class="btn" href="' + ABS + 'pricing/">Daily digests and Team plans</a>' if follow_endpoint() else '<a class="btn btn-primary" href="' + ABS + 'pricing/">Get signals by email</a>'}<a class="btn" href="{ABS}">Open the live feed</a></div>
     </section>
     <section class="signal-grid">
       <h2 class="section-title">Active now</h2>
@@ -655,15 +778,16 @@ def build_signals():
       <h2>How the score works</h2>
       <p>Every story from the last three weeks is broken into two-word phrases and distinctive names (like model codes). A phrase becomes a signal only if all of these hold:</p>
       <ul>
-        <li>it appears in at least 3 stories, from at least 3 independent source groups, at 2 or more stages (paper, code, discussion, news), but in under 3% of all stories;</li>
-        <li>at least one of those stages is research papers or code;</li>
-        <li>under half of its mentions are news stories, and it isn't a household name or a long-standing field;</li>
+        <li>it reads as the name of one thing: not a verb and its object ("look like"), a headline format ("deep dive"), a person, organisation or place, a household name or a long-standing field;</li>
+        <li>it appears in at least 3 different stories, from at least 3 independent source groups, in at least 2 of the three kinds of source: research papers, code and discussion. News coverage doesn't count towards that, and the same headline from several feeds counts once;</li>
+        <li>it is in under 3% of all stories, and under half of its stories are news;</li>
         <li>it is rising: once there are two weeks of history, at least 35% of its 30-day mentions must come from the last 7 days.</li>
       </ul>
       <p>The score (0–99) is 35% source-group spread, 25% stage spread, 20% how many mentions are from the last 3 days and 20% how new the term is. It is cut by up to 75% as mainstream outlets pick the term up, and boosted 10% when papers mention it but news doesn't yet. The one-line descriptions are written by an AI model and can be wrong. The code is open source: <a href="https://github.com/lifehackerlimited/nascent/blob/main/scripts/enrich.py">enrich.py</a>.</p>
     </section>"""
     page("signals/", f"Nascent signals: emerging tech before the mainstream — {NAME}",
-         "Early signals in emerging technology: ideas spreading across research papers, open-source code and discussion before mainstream news.", body)
+         "Early signals in emerging technology: ideas spreading across research papers, open-source code and discussion before mainstream news.", body,
+         scripts=follow_scripts())
 
 
 def atom(path: str, title: str, items: list) -> None:
@@ -720,7 +844,7 @@ def build_meta_files():
     with open(os.path.join(SITE, "sitemap.xml"), "w", encoding="utf-8") as f:
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n</urlset>\n')
     with open(os.path.join(SITE, "robots.txt"), "w", encoding="utf-8") as f:
-        f.write(f"User-agent: *\nAllow: /\nDisallow: {ABS}account/\nDisallow: {ABS}api/\n\nSitemap: {BASE}/sitemap.xml\n")
+        f.write(f"User-agent: *\nAllow: /\nDisallow: {ABS}account/\nDisallow: {ABS}api/\nDisallow: {ABS}follow/\n\nSitemap: {BASE}/sitemap.xml\n")
     manifest = {
         "name": f"{NAME} — {CFG['tagline']}",
         "short_name": NAME,
@@ -740,6 +864,8 @@ def build_meta_files():
         "name": NAME, "tagline": CFG["tagline"], "base": ABS, "repo": CFG["github_repo"],
         "plans": P, "stripe": {k: v for k, v in CFG["stripe"].items() if safe(v)},
     }
+    if follow_endpoint():
+        public["follow"] = follow_endpoint()
     with open(os.path.join(SITE, "assets", "config.js"), "w", encoding="utf-8") as f:
         f.write("// Generated by scripts/build.py from config.json. Public values only.\n")
         f.write(f"window.NASCENT_CONFIG = {json.dumps(public, separators=(',', ':'))};\n")
@@ -764,6 +890,7 @@ def main():
     build_legal()
     build_topics()
     build_signals()
+    build_follow_pages()
     build_404()
     atom("feed.xml", f"{NAME} — latest", sorted(FEED.get("items", []), key=lambda i: i["published"], reverse=True)[:60])
     print(f"Built pages for {len(FEED.get('items', []))} items at {BASE}")

@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /account/
 Disallow: /api/
+Disallow: /follow/
 
 Sitemap: https://nascent.today/sitemap.xml
