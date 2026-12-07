@@ -2,27 +2,30 @@
 """Nascent social auto-poster (optional). Standard library only.
 
 Once a day (on the first refresh after SOCIAL_POST_HOUR UTC) it posts the strongest Nascent signal that hasn't been
-posted in the last 14 days to Bluesky and/or X, linking to its signal page on the site. If there's no fresh signal,
+posted in the last 14 days to Bluesky and/or Mastodon, linking to its signal page on the site. If there's no fresh signal,
 it posts the day's top story that has an AI summary instead. Runs after build.py; remembers what it posted in
 data/state.json. Each platform is skipped unless its secrets are set, and a failure never fails the site build.
 
 Secrets (GitHub Actions):
   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD                 Bluesky (use an app password, not the account password)
-  X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET   X (OAuth 1.0a user-context keys with write access)
+  MASTODON_TOKEN                                       Mastodon access token (Preferences > Development > New
+                                                       application, scopes read:accounts, read:statuses, write:statuses)
+  THREADS_ACCESS_TOKEN                                 Threads long-lived user access token (threads_basic +
+                                                       threads_content_publish); lasts 60 days, refreshed by
+                                                       .github/workflows/threads-token.yml (see README)
 Optional env:
+  MASTODON_INSTANCE  the account's server, default https://mastodon.social
   SOCIAL_POST_HOUR   hour (UTC) after which the daily post goes out, default 12
   SOCIAL_DRY_RUN     "1" prints the posts instead of sending them
   SOCIAL_FORCE       "1" ignores the once-a-day and hour checks (for a manual test run)
+  SOCIAL_ONLY        "bluesky", "mastodon" or "threads" posts to that platform only (e.g. testing a new account)
 """
 from __future__ import annotations
 
-import base64
 import hashlib
-import hmac
 import json
 import os
 import re
-import secrets
 import sys
 import time
 import urllib.error
@@ -74,6 +77,11 @@ def nice(term):
     return _nice(term)
 
 
+def hashtag(name):
+    """"Post-quantum cryptography" -> PostQuantumCryptography, "GLM-5.4" -> GLM54."""
+    return re.sub(r"[^A-Za-z0-9]", "", "".join(w[:1].upper() + w[1:] for w in re.split(r"[\s\-]+", name)))
+
+
 def stage_line(stages):
     bits = []
     for k, one, many in STAGE_WORDS:
@@ -104,6 +112,7 @@ def pick(social):
             "url": f"{BASE}/signals/{s['slug']}/",
             "card_title": f"{nice(h['term'])}: early emerging-tech signal",
             "card_desc": h.get("about") or f"Spotted by Nascent across {h.get('sources', 0)} source groups.",
+            "tags": f"#{hashtag(nice(h['term']))} #EmergingTech",
         }
     items = [i for i in feed.get("items", []) if i.get("ai") and i["id"] not in recent
              and i.get("published", "") >= (NOW - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")]
@@ -118,12 +127,13 @@ def pick(social):
             "url": f"{BASE}/",
             "card_title": f"{CFG['site_name']}: {CFG['tagline']}",
             "card_desc": CFG["description"],
+            "tags": "#EmergingTech #TechNews",
         }
     return None
 
 
 def compose(p, limit, url_len=None):
-    """Fit headline / body / detail / link into the platform limit (X counts every link as 23 characters)."""
+    """Fit headline / body / detail / link into the platform limit (X and Mastodon count every link as 23 characters)."""
     url_cost = url_len if url_len is not None else len(p["link"])
     parts = [p["headline"], p["body"], p["detail"]]
     while True:
@@ -182,32 +192,111 @@ def post_bluesky(p):
     return "posted" if st == 200 else f"failed ({st}: {str(res)[:200]})"
 
 
-# ------------------------------------------------------------------ X
-def oauth1_header(method, url, ck, cs, tk, ts):
-    q = lambda s: urllib.parse.quote(str(s), safe="~")
-    params = {"oauth_consumer_key": ck, "oauth_nonce": secrets.token_hex(16), "oauth_signature_method": "HMAC-SHA1",
-              "oauth_timestamp": str(int(time.time())), "oauth_token": tk, "oauth_version": "1.0"}
-    base = "&".join([method, q(url), q("&".join(f"{q(k)}={q(v)}" for k, v in sorted(params.items())))])
-    key = f"{q(cs)}&{q(ts)}".encode()
-    params["oauth_signature"] = base64.b64encode(hmac.new(key, base.encode(), hashlib.sha1).digest()).decode()
-    return "OAuth " + ", ".join(f'{q(k)}="{q(v)}"' for k, v in sorted(params.items()))
-
-
-def post_x(p):
-    keys = [ENV(k) for k in ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")]
-    if not all(keys):
-        return "skipped (no X_API_KEY / X_API_SECRET / X_ACCESS_TOKEN / X_ACCESS_SECRET)"
-    p = dict(p, link=utm(p["url"], "x"))
-    text = compose(p, 280, url_len=23)
+# ------------------------------------------------------------------ Mastodon
+def post_mastodon(p):
+    token = ENV("MASTODON_TOKEN")
+    if not token:
+        return "skipped (no MASTODON_TOKEN)"
+    inst = (ENV("MASTODON_INSTANCE") or "https://mastodon.social").rstrip("/")
+    if not inst.startswith("http"):
+        inst = "https://" + inst
+    # hashtags are how people find posts on Mastodon; they go with the detail line, which is dropped first if long
+    p = dict(p, link=utm(p["url"], "mastodon"), detail="\n\n".join(x for x in (p["detail"], p.get("tags")) if x))
+    text = compose(p, 500, url_len=23)  # Mastodon shows a link preview card from the page's og: tags
     if DRY:
         return "dry run:\n" + text
-    url = "https://api.x.com/2/tweets"
-    st, res = http("POST", url, {"Authorization": oauth1_header("POST", url, *keys), "Content-Type": "application/json"},
-                   json.dumps({"text": text}).encode())
-    if st in (200, 201):
-        return "posted"
-    if st == 403 and "duplicate" in str(res).lower():
+    auth = {"Authorization": f"Bearer {token}"}
+    # Don't double-post if the last run posted but its state didn't get published.
+    st, me = http("GET", f"{inst}/api/v1/accounts/verify_credentials", auth)
+    if st != 200:
+        return f"login failed ({st})"
+    st, recent = http("GET", f"{inst}/api/v1/accounts/{me['id']}/statuses?limit=10&exclude_replies=true", auth)
+    if st == 200 and any(p["url"] in (x.get("content") or "") for x in recent):
         return "already posted"
+    key = hashlib.sha256(f"{p['key']}|{TODAY}".encode()).hexdigest()
+    st, res = http("POST", f"{inst}/api/v1/statuses",
+                   dict(auth, **{"Content-Type": "application/json", "Idempotency-Key": key}),
+                   json.dumps({"status": text, "visibility": "public", "language": "en"}).encode())
+    if st == 200:
+        print(f"Social Mastodon: {res.get('url')} (account {me.get('url')})", file=sys.stderr)
+        return "posted"
+    return f"failed ({st}: {str(res)[:200]})"
+
+
+# ------------------------------------------------------------------ Threads
+THREADS_API = "https://graph.threads.com/v1.0"
+THREADS_LIMIT = 500  # characters; Threads counts emoji as their UTF-8 bytes, so we count every character that way
+
+
+def threads_text(p):
+    """Headline, description, source line and one topic tag, then the link, fitted into 500 (counted as UTF-8 bytes).
+
+    Threads turns only the first hashtag into a topic, so just the first tag is kept. When space runs out the
+    tag goes first, then the source line, then the description is cut with an ellipsis, then the headline.
+    """
+    link = p["link"]
+    room = THREADS_LIMIT - 2 - len(link.encode("utf-8"))
+    size = lambda t: len(t.encode("utf-8"))
+    cut = lambda t, n: (lambda x: x.rstrip() + "…" if x else "")(_trim_bytes(t, n - size("…"))) if size(t) > n else t
+    tag = (p.get("tags") or "").split()[:1]
+    parts = [(p.get("headline") or "").strip(), (p.get("body") or "").strip(), (p.get("detail") or "").strip(),
+             tag[0] if tag else ""]
+    join = lambda xs: "\n\n".join(x for x in xs if x)
+    for drop in (3, 2):
+        if size(join(parts)) <= room:
+            break
+        parts[drop] = ""
+    if size(join(parts)) > room and parts[1]:
+        parts[1] = cut(parts[1], room - size(join([parts[0], "x"])) + 1)
+    if size(join(parts)) > room:
+        parts = [cut(parts[0], room), ""]
+    text = join(parts)
+    return (text + "\n\n" + link) if text else link
+
+
+def _trim_bytes(t, n):
+    while t and len(t.encode("utf-8")) > n:
+        t = t[:-1]
+    return t
+
+
+def post_threads(p):
+    token = ENV("THREADS_ACCESS_TOKEN")
+    if not token:
+        return "skipped (no THREADS_ACCESS_TOKEN)"
+    p = dict(p, link=utm(p["url"], "threads"))
+    text = threads_text(p)
+    if DRY:
+        return "dry run:\n" + text
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    enc = lambda d: urllib.parse.urlencode(dict(d, access_token=token)).encode()
+    qs = lambda d: urllib.parse.urlencode(dict(d, access_token=token))
+    st, me = http("GET", f"{THREADS_API}/me?{qs({'fields': 'id,username'})}")
+    if st != 200 or not isinstance(me, dict) or not me.get("id"):
+        return f"login failed ({st})"
+    # Don't double-post if the last run posted but its state didn't get published.
+    st, recent = http("GET", f"{THREADS_API}/me/threads?{qs({'fields': 'id,text,link_attachment_url', 'limit': 10})}")
+    if st == 200 and isinstance(recent, dict):
+        for t in recent.get("data", []):
+            if p["url"] in (t.get("text") or "") or (t.get("link_attachment_url") or "").split("?")[0] == p["url"]:
+                return "already posted"
+    st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form,
+                   enc({"media_type": "TEXT", "text": text, "link_attachment": p["link"]}))
+    if st != 200 or not isinstance(box, dict) or not box.get("id"):
+        return f"failed ({st}: {str(box)[:200]})"
+    # Text containers are usually ready at once; Meta suggests waiting before publishing, so check the status briefly.
+    for _ in range(6):
+        st, s = http("GET", f"{THREADS_API}/{box['id']}?{qs({'fields': 'status,error_message'})}")
+        status = (s or {}).get("status") if isinstance(s, dict) else None
+        if status == "FINISHED":
+            break
+        if status in ("ERROR", "EXPIRED"):
+            return f"failed (container {status}: {(s or {}).get('error_message', '')})"
+        time.sleep(5)
+    st, res = http("POST", f"{THREADS_API}/{me['id']}/threads_publish", form, enc({"creation_id": box["id"]}))
+    if st == 200 and isinstance(res, dict) and res.get("id"):
+        print(f"Social Threads: post {res['id']} (account @{me.get('username', '?')})", file=sys.stderr)
+        return "posted"
     return f"failed ({st}: {str(res)[:200]})"
 
 
@@ -221,7 +310,7 @@ def main():
         if NOW.hour < int(ENV("SOCIAL_POST_HOUR") or 12):
             print("Social: not posting time yet.", file=sys.stderr)
             return
-    if not (ENV("BLUESKY_HANDLE") or ENV("X_API_KEY")) and not DRY:
+    if not (ENV("BLUESKY_HANDLE") or ENV("MASTODON_TOKEN") or ENV("THREADS_ACCESS_TOKEN")) and not DRY:
         print("Social: no accounts configured, skipping.", file=sys.stderr)
         return
     p = pick(social)
@@ -229,7 +318,10 @@ def main():
         print("Social: nothing fresh to post.", file=sys.stderr)
         return
     ok = False
-    for name, fn in (("Bluesky", post_bluesky), ("X", post_x)):
+    only = ENV("SOCIAL_ONLY").lower()
+    for name, fn in (("Bluesky", post_bluesky), ("Mastodon", post_mastodon), ("Threads", post_threads)):
+        if only and only != name.lower():
+            continue
         try:
             r = fn(p)
         except Exception as e:  # never fail the site build over a social post

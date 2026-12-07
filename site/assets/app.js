@@ -191,7 +191,7 @@ function renderSides() {
   const sl = $("#sources");
   sl.replaceChildren();
   for (const [k, v] of Object.entries(KINDS)) {
-    const group = (feed.sources || []).filter((s) => s.kind === k);
+    const group = (feed.sources || []).filter((s) => s.kind === k && !s.off);  // switched-off sources (e.g. no API key) aren't shown
     if (!group.length) continue;
     const live = group.filter((s) => s.ok).length;
     const det = el("details", "src-group");
@@ -206,7 +206,7 @@ function renderSides() {
       b.dataset.src = s.id;
       const hidden = mute.includes(s.id);
       const dot = el("span", "st" + (s.ok ? "" : s.off ? " off" : " bad"));
-      b.title = hidden ? `Hidden. Click to show ${s.name} again` : s.ok ? `Show only ${s.name}` : s.off ? `Not enabled yet: ${s.error}` : `Last fetch failed: ${s.error || "unknown"}`;
+      b.title = hidden ? `Hidden. Click to show ${s.name} again` : s.ok ? `Show only ${s.name}` : `${s.name} didn't respond on the last refresh`;
       b.disabled = !s.ok && !hidden;
       if (hidden) b.classList.add("is-muted");
       b.append(dot, el("span", "name", s.name), el("span", "n", hidden ? "hidden" : s.ok ? String(s.count) : s.off ? "key" : "—"));
@@ -343,7 +343,7 @@ function card(i, featured) {
   const alt = safeUrl(i.alt);
   if (alt) { const d = node.querySelector(".act-alt"); d.hidden = false; d.href = alt; }
 
-  node.querySelector(".act-freya").addEventListener("click", () => copyForFreya(i));
+  node.querySelector(".act-copy").addEventListener("click", () => copySummary(i));
   node.querySelector(".act-mute").addEventListener("click", () => toggleMute(i.sourceId));
   const sv = node.querySelector(".act-save");
   const paint = () => { const on = !!saved[i.id]; sv.setAttribute("aria-pressed", String(on)); sv.textContent = on ? "Saved" : "Save"; };
@@ -440,10 +440,12 @@ function renderBrief() {
 // Same capitalisation as the signal pages (scripts/build.py nice()).
 const SMALL_WORDS = new Set("a an and as at for in of on or the to vs via with".split(" "));
 const ACRONYMS = new Set("ai llm llms gpu gpus cpu api rag nasa esa iss agi vr ar ml nlp crispr mrna dna rna ev evs iot 5g 6g uk us eu mcp tpu npu".split(" "));
+const BRANDS = {"github": "GitHub", "gitlab": "GitLab", "openai": "OpenAI", "deepmind": "DeepMind", "chatgpt": "ChatGPT", "youtube": "YouTube", "linkedin": "LinkedIn", "tiktok": "TikTok", "iphone": "iPhone", "ipad": "iPad", "macos": "macOS", "ios": "iOS", "spacex": "SpaceX", "huggingface": "Hugging Face", "xai": "xAI", "nvidia": "Nvidia", "pytorch": "PyTorch", "tensorflow": "TensorFlow", "javascript": "JavaScript", "typescript": "TypeScript", "webassembly": "WebAssembly", "bepicolombo": "BepiColombo", "deepseek": "DeepSeek", "postgresql": "PostgreSQL"};
 function niceTerm(t) {
-  return t.split(" ").map((w, n) => ACRONYMS.has(w) ? w.toUpperCase()
+  return t.split(" ").map((w, n) => BRANDS[w] ? BRANDS[w] : ACRONYMS.has(w) ? w.toUpperCase()
+    : /^[a-z]{1,4}-?\d[\w.\-]*$/.test(w) ? w.toUpperCase()
     : n && SMALL_WORDS.has(w) ? w
-    : /[0-9A-Z]/.test(w) ? w
+    : /[A-Z]/.test(w) ? w
     : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 
@@ -546,7 +548,7 @@ async function loadArchive() {
   }
   render();
 }
-async function copyForFreya(i) {
+async function copySummary(i) {
   const brief = [
     `Title: ${i.title}`,
     `Type: ${i.kind} · Source: ${i.source} · Published: ${i.published.slice(0, 10)}`,
@@ -555,9 +557,8 @@ async function copyForFreya(i) {
     `Link: ${i.url}`,
     i.ai ? `Why it matters: ${i.ai}` : null,
     i.summary ? `\nSummary: ${i.summary}` : null,
-    `\nFreya, summarise this, explain why it matters, and list related work.`,
   ].filter(Boolean).join("\n");
-  try { await navigator.clipboard.writeText(brief); toast("Brief copied. Paste it into Freya"); }
+  try { await navigator.clipboard.writeText(brief); toast("Summary copied"); }
   catch { toast("Clipboard blocked by the browser"); }
 }
 

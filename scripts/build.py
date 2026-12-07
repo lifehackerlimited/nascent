@@ -15,14 +15,54 @@ import os
 import re
 import sys
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-CFG = json.load(open(os.path.join(ROOT, "config.json")))
+CFG = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8"))
 FEED_PATH = os.path.join(SITE, "data", "feed.json")
-FEED = json.load(open(FEED_PATH)) if os.path.exists(FEED_PATH) else {"items": [], "topics": {}, "sources": []}
+FEED = json.load(open(FEED_PATH, encoding="utf-8")) if os.path.exists(FEED_PATH) else {"items": [], "topics": {}, "sources": []}
+
+TITLES_PATH = os.path.join(ROOT, "seo-titles.json")
+# Approved title/description fixes, {"/topics/ai/": {"title": "...", "description": "..."}}; applied by page().
+def load_titles(path: str = TITLES_PATH) -> dict:
+    """Read seo-titles.json, keys normalised as page() looks them up ("/topics/ai" -> "/topics/ai/"), so a key
+    spelt as Search Console shows the path still matches. A missing, malformed or non-object file, or one that
+    can't be read for any reason (bad UTF-8, nesting deep enough to hit the recursion limit), must never break
+    the build: a warning and no overrides. Non-string keys are skipped."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception as e:  # noqa: BLE001 - the hourly build must never die on this file
+        print(f"warning: ignoring {os.path.basename(path)}: {type(e).__name__}: {e}"[:300], file=sys.stderr)
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {_norm_key(k): v for k, v in data.items() if isinstance(k, str)}
+
+
+def _override(value):
+    """An override value page() can use: a non-empty string that encodes as UTF-8 (no lone surrogates)."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def _norm_key(path: str) -> str:
+    """Page path -> seo-titles.json key: leading slash, trailing slash unless it is a .html file."""
+    p = path.strip("/")
+    return "/" + p + ("" if path.endswith(".html") or not p else "/")
+
+
+TITLES = load_titles()
+THIN_MIN_ITEMS, THIN_WINDOW_DAYS = 5, 30  # a topic needs this many stories in this window to be indexed
 
 E = html.escape
 NAME = CFG["site_name"]
@@ -104,6 +144,7 @@ def meta(title: str, desc: str, path: str, noindex: bool = False, social: dict |
         f'<link rel="manifest" href="{ABS}manifest.webmanifest">',
         '<meta name="theme-color" content="#0a0c11">',
         f'<link rel="alternate" type="application/atom+xml" title="{E(NAME)} — latest" href="{ABS}feed.xml">',
+        *([f'<link rel="me" href="{E(CFG["mastodon"])}">'] if CFG.get("mastodon") else []),  # Mastodon verified link
         f'<link rel="stylesheet" href="{ABS}assets/styles.css">',
         f'<script src="{ABS}assets/theme.js"></script>',
         f'<script src="{ABS}assets/config.js"></script>',
@@ -133,11 +174,15 @@ def footer() -> str:
       <a href="{ABS}privacy/">Privacy</a>{cookie_link()}<a href="{ABS}terms/">Terms</a><a href="{ABS}contact/">Contact</a>
       <a href="https://github.com/{E(repo)}" rel="noopener">Open source</a>
     </nav>
-    <p>{E(NAME)} is open source, built on MCT (Media Collection Tool), and run by {E(c["name"].rstrip("."))}. Content belongs to the original publishers; every story links to its source.</p>
+    <p>{E(NAME)} is open source and run by {E(c["name"].rstrip("."))}. Content belongs to the original publishers; every story links to its source.</p>
   </footer>"""
 
 
 def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scripts: tuple = (), social: dict | None = None) -> None:
+    ov = TITLES.get(_norm_key(path))
+    if isinstance(ov, dict):
+        title = _override(ov.get("title")) or title
+        desc = _override(ov.get("description")) or desc
     sc = "".join(f'\n  <script src="{ABS}assets/{s}" defer></script>' for s in ("pages.js",) + tuple(scripts))
     doc = f"""<!doctype html>
 <html lang="en">
@@ -174,7 +219,7 @@ def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scr
 """
     out = os.path.join(SITE, path.strip("/"), "index.html") if not path.endswith(".html") else os.path.join(SITE, path)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write(doc)
 
 
@@ -355,7 +400,7 @@ def build_pricing():
         <p class="plan-for">For startups, labs, funds and newsrooms</p>
         <ul>
           <li>Pro digests for up to {P["team_seats"]} people</li>
-          <li>Private JSON API with a 180-day archive</li>
+          <li>Private data feed for your own tools, with a 180-day archive</li>
           <li>Priority requests for new sources</li>
           <li>Invoices for your finance team</li>
         </ul>
@@ -368,7 +413,7 @@ def build_pricing():
       <h3>Will I be charged during the trial?</h3>
       <p>No. You're charged on day {t + 1} unless you cancel first. We'll email you before the trial ends, and you can cancel from your <a href="{ABS}account/">account page</a> in two clicks.</p>
       <h3>Is the website itself free?</h3>
-      <p>Yes, always. Paid plans pay for the extras: personal email briefings, AI summaries and the team API. They also keep the site ad-free.</p>
+      <p>Yes, always. Paid plans pay for the extras: personal email briefings, AI summaries and the team data feed. They also keep the site ad-free.</p>
       <h3>Who handles my payment?</h3>
       <p>Stripe. Your card details go straight to Stripe and never touch {E(NAME)}. For paid plans Stripe acts as the reseller (merchant of record), so your receipt comes from Stripe and VAT is handled correctly wherever you live. Prices include VAT where it applies.</p>
       <h3>Do you offer licences for a whole university or company?</h3>
@@ -479,7 +524,7 @@ def build_legal():
         <li>Paid plans (Pro, Student, Team) start with a {t}-day free trial. Unless you cancel before it ends, your subscription starts automatically and you're charged the price shown at sign-up, then again each month or year until you cancel.</li>
         <li>You can cancel at any time in the account portal. Cancelling stops future payments, and you keep access until the end of the period you've paid for.</li>
         <li>Student plans are for current students and university staff. We may ask for proof, and may move a subscription that doesn't qualify to the Pro price after telling you.</li>
-        <li>Team plans cover up to {P["team_seats"]} named people in one organisation. Private API addresses are confidential to your team and must not be shared or republished.</li>
+        <li>Team plans cover up to {P["team_seats"]} named people in one organisation. Private data-feed addresses are confidential to your team and must not be shared or republished.</li>
         <li>We may change prices with at least 30 days' notice by email. A change applies from your next renewal after the notice period.</li>
       </ul>
       <h2>Refunds and your right to cancel</h2>
@@ -513,6 +558,18 @@ def ranked(items):
     return sorted(items, key=lambda i: ((i.get("heat") or 0) + 25 * (i.get("coverage", 1) - 1), i.get("published", "")), reverse=True)
 
 
+def topic_is_thin(its: list) -> bool:
+    """Fewer than THIN_MIN_ITEMS stories published in the last THIN_WINDOW_DAYS days."""
+    cutoff = (NOW - timedelta(days=THIN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return sum(1 for i in its if i.get("published", "") >= cutoff) < THIN_MIN_ITEMS
+
+
+def indexable_topics() -> list:
+    items = FEED.get("items", [])
+    return [k for k in FEED.get("topics", {})
+            if (its := [i for i in items if k in (i.get("topics") or [])]) and not topic_is_thin(its)]
+
+
 def build_topics():
     topics = FEED.get("topics", {})
     items = FEED.get("items", [])
@@ -523,19 +580,20 @@ def build_topics():
             continue
         cards.append(f'<a class="topic-card" href="{ABS}topics/{k}/"><span>{E(label)}</span><b>{len(its)}</b></a>')
         top = ranked(its)[:40]
+        n_src = len({i["sourceId"] for i in its})
         body = f"""    <section class="page-hero">
       <p class="eyebrow"><a href="{ABS}topics/">Topics</a></p>
       <h1>{E(label)}</h1>
-      <p class="lede">The latest {E(label)} research, news, projects and launches from {len({i["sourceId"] for i in its})} sources, ranked by engagement and coverage. Updated {E(fmt_date(FEED.get("generated", "")))}.</p>
+      <p class="lede">{E(label)} on {E(NAME)}: {len(its)} stories from {n_src} public sources, ranked by engagement and coverage and updated {E(fmt_date(FEED.get("generated", "")))}.</p>
       <div class="btn-row"><a class="btn btn-primary" href="{ABS}#topic={k}">Open the live {E(label)} feed</a><a class="btn" href="{ABS}topics/{k}/feed.xml">RSS feed</a></div>
       {follow_form(f"topic:{k}", label)}
     </section>
     <section class="list topic-list-static">
 {chr(10).join(story(i) for i in top)}
     </section>"""
-        page(f"topics/{k}/", f"{label}: latest emerging-tech news & research — {NAME}",
-             f"Latest {label} research papers, news, open-source projects and launches, collected from {len({i['sourceId'] for i in its})} public sources.", body,
-             scripts=follow_scripts())
+        page(f"topics/{k}/", f"{label} news and research, updated daily | {NAME}",
+             f"Latest {label} research papers, news, open-source projects and launches, collected from {n_src} public sources.", body,
+             noindex=topic_is_thin(its), scripts=follow_scripts())
         atom(f"topics/{k}/feed.xml", f"{NAME} — {label}", sorted(its, key=lambda i: i["published"], reverse=True)[:50])
     body = f"""    <section class="page-hero">
       <p class="eyebrow">Topics</p>
@@ -551,7 +609,7 @@ def build_topics():
 # ------------------------------------------------------------------ signal pages (SEO)
 def load_signal_history() -> list:
     try:
-        return json.load(open(os.path.join(SITE, "data", "signals.json")))
+        return json.load(open(os.path.join(SITE, "data", "signals.json"), encoding="utf-8"))
     except Exception:
         return []
 
@@ -565,15 +623,22 @@ ACRONYMS = {"ai", "llm", "llms", "gpu", "gpus", "cpu", "api", "rag", "nasa", "es
             "nlp", "crispr", "mrna", "dna", "rna", "ev", "evs", "iot", "5g", "6g", "uk", "us", "eu", "mcp", "tpu", "npu"}
 
 
+BRANDS = {"github": "GitHub", "gitlab": "GitLab", "openai": "OpenAI", "deepmind": "DeepMind", "chatgpt": "ChatGPT", "youtube": "YouTube", "linkedin": "LinkedIn", "tiktok": "TikTok", "iphone": "iPhone", "ipad": "iPad", "macos": "macOS", "ios": "iOS", "spacex": "SpaceX", "huggingface": "Hugging Face", "xai": "xAI", "nvidia": "Nvidia", "pytorch": "PyTorch", "tensorflow": "TensorFlow", "javascript": "JavaScript", "typescript": "TypeScript", "webassembly": "WebAssembly", "bepicolombo": "BepiColombo", "deepseek": "DeepSeek", "postgresql": "PostgreSQL"}
+
+
 def nice(term: str) -> str:
     out = []
     for n, w in enumerate(term.split()):
-        if w in ACRONYMS:
+        if w in BRANDS:
+            out.append(BRANDS[w])
+        elif w in ACRONYMS:
             out.append(w.upper())
         elif n and w in SMALL:
             out.append(w)
-        elif any(c.isdigit() or c.isupper() for c in w):
-            out.append(w)
+        elif re.fullmatch(r"[a-z]{1,4}-?\d[\w.\-]*", w):
+            out.append(w.upper())  # model and event codes: gpt-5, glm-5.4, cop31
+        elif any(c.isupper() for c in w):
+            out.append(w)  # already has its own capitals
         else:
             out.append(w[:1].upper() + w[1:])
     return " ".join(out)
@@ -700,7 +765,7 @@ def build_signals():
     body = f"""    <section class="page-hero">
       <p class="eyebrow">Nascent signals</p>
       <h1>Ideas before they hit the mainstream</h1>
-      <p class="lede">Terms spreading across research papers, open-source code and developer discussion before most news outlets cover them. Updated every few hours; each signal keeps its own page.</p>
+      <p class="lede">Terms spreading across research papers, open-source code and developer discussion before most news outlets cover them. Updated every hour; each signal keeps its own page.</p>
       {follow_form("all", "new", anchor=True)}
       <div class="btn-row">{'<a class="btn" href="' + ABS + 'pricing/">Daily digests and Team plans</a>' if follow_endpoint() else '<a class="btn btn-primary" href="' + ABS + 'pricing/">Get signals by email</a>'}<a class="btn" href="{ABS}">Open the live feed</a></div>
     </section>
@@ -708,7 +773,18 @@ def build_signals():
       <h2 class="section-title">Active now</h2>
 {act_html}
     </section>
-    {old_html}"""
+    {old_html}
+    <section class="prose signal-explainer" id="how-scoring-works">
+      <h2>How the score works</h2>
+      <p>Every story from the last three weeks is broken into two-word phrases and distinctive names (like model codes). A phrase becomes a signal only if all of these hold:</p>
+      <ul>
+        <li>it reads as the name of one thing: not a verb and its object ("look like"), a headline format ("deep dive"), a person, organisation or place, a household name or a long-standing field;</li>
+        <li>it appears in at least 3 different stories, from at least 3 independent source groups, in at least 2 of the three kinds of source: research papers, code and discussion. News coverage doesn't count towards that, and the same headline from several feeds counts once;</li>
+        <li>it is in under 3% of all stories, and under half of its stories are news;</li>
+        <li>it is rising: once there are two weeks of history, at least 35% of its 30-day mentions must come from the last 7 days.</li>
+      </ul>
+      <p>The score (0–99) is 35% source-group spread, 25% stage spread, 20% how many mentions are from the last 3 days and 20% how new the term is. It is cut by up to 75% as mainstream outlets pick the term up, and boosted 10% when papers mention it but news doesn't yet. The one-line descriptions are written by an AI model and can be wrong. The code is open source: <a href="https://github.com/lifehackerlimited/nascent/blob/main/scripts/enrich.py">enrich.py</a>.</p>
+    </section>"""
     page("signals/", f"Nascent signals: emerging tech before the mainstream — {NAME}",
          "Early signals in emerging technology: ideas spreading across research papers, open-source code and discussion before mainstream news.", body,
          scripts=follow_scripts())
@@ -745,7 +821,7 @@ def atom(path: str, title: str, items: list) -> None:
 """
     out = os.path.join(SITE, path)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write(doc)
 
 
@@ -762,12 +838,12 @@ def build_404():
 def build_meta_files():
     paths = ["", "topics/", "pricing/", "privacy/", "terms/", "contact/"]
     paths += ["signals/"] + [f"signals/{h['slug']}/" for h in SIGNALS]
-    paths += [f"topics/{k}/" for k in FEED.get("topics", {}) if any(k in (i.get("topics") or []) for i in FEED.get("items", []))]
+    paths += [f"topics/{k}/" for k in indexable_topics()]  # thin topics are noindex, so keep them out of the sitemap
     day = NOW.strftime("%Y-%m-%d")
     urls = "\n".join(f"  <url><loc>{E(BASE)}/{p}</loc><lastmod>{day}</lastmod></url>" for p in paths)
-    with open(os.path.join(SITE, "sitemap.xml"), "w") as f:
+    with open(os.path.join(SITE, "sitemap.xml"), "w", encoding="utf-8") as f:
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n</urlset>\n')
-    with open(os.path.join(SITE, "robots.txt"), "w") as f:
+    with open(os.path.join(SITE, "robots.txt"), "w", encoding="utf-8") as f:
         f.write(f"User-agent: *\nAllow: /\nDisallow: {ABS}account/\nDisallow: {ABS}api/\nDisallow: {ABS}follow/\n\nSitemap: {BASE}/sitemap.xml\n")
     manifest = {
         "name": f"{NAME} — {CFG['tagline']}",
@@ -782,7 +858,7 @@ def build_meta_files():
         + ([{"src": f"{ABS}assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]
            if os.path.exists(os.path.join(SITE, "assets", "icon-512.png")) else []),
     }
-    with open(os.path.join(SITE, "manifest.webmanifest"), "w") as f:
+    with open(os.path.join(SITE, "manifest.webmanifest"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     public = {
         "name": NAME, "tagline": CFG["tagline"], "base": ABS, "repo": CFG["github_repo"],
@@ -790,7 +866,7 @@ def build_meta_files():
     }
     if follow_endpoint():
         public["follow"] = follow_endpoint()
-    with open(os.path.join(SITE, "assets", "config.js"), "w") as f:
+    with open(os.path.join(SITE, "assets", "config.js"), "w", encoding="utf-8") as f:
         f.write("// Generated by scripts/build.py from config.json. Public values only.\n")
         f.write(f"window.NASCENT_CONFIG = {json.dumps(public, separators=(',', ':'))};\n")
 
@@ -798,11 +874,11 @@ def build_meta_files():
 def build_index():
     """Refresh the generated <head> block in the hand-written index.html."""
     p = os.path.join(SITE, "index.html")
-    s = open(p).read()
+    s = open(p, encoding="utf-8").read()
     block = meta(f"{NAME} — {CFG['tagline'].rstrip('.')}", CFG["description"], "")
     s = re.sub(r"<!-- meta:start -->.*?<!-- meta:end -->", f"<!-- meta:start -->\n  {block}\n  <!-- meta:end -->", s, flags=re.S)
     s = re.sub(r"<!-- footer:start -->.*?<!-- footer:end -->", f"<!-- footer:start -->\n  {footer()}\n  <!-- footer:end -->", s, flags=re.S)
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         f.write(s)
 
 

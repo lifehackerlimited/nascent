@@ -1,0 +1,47 @@
+name: Refresh Threads token
+
+# Threads long-lived tokens last 60 days and can be refreshed once they're a day old. This renews the
+# THREADS_ACCESS_TOKEN secret twice a month, so it never gets near expiry. It runs on its own, so a failure here
+# never touches the site build; GitHub emails the repo owner when a scheduled run fails.
+on:
+  schedule:
+    - cron: "23 4 1,15 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refresh the token and save it back as the secret
+        env:
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          # Fine-grained personal access token: this repository only, "Secrets: Read and write". The built-in
+          # GITHUB_TOKEN can't write secrets.
+          GH_TOKEN: ${{ secrets.THREADS_SECRET_WRITER }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$THREADS_ACCESS_TOKEN" ]; then
+            echo "No THREADS_ACCESS_TOKEN secret set, so nothing to refresh."
+            exit 0
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::THREADS_SECRET_WRITER isn't set, so the refreshed token can't be saved. See README (Threads)."
+            exit 1
+          fi
+          resp=$(curl -sS -G "https://graph.threads.com/refresh_access_token" \
+                   --data-urlencode "grant_type=th_refresh_token" \
+                   --data-urlencode "access_token=$THREADS_ACCESS_TOKEN") || true
+          new=$(printf '%s' "$resp" | jq -r '.access_token // empty' 2>/dev/null || true)
+          if [ -z "$new" ]; then
+            echo "::error::Threads didn't refresh the token: $(printf '%s' "$resp" | jq -c '.error // .' 2>/dev/null | head -c 300)"
+            exit 1
+          fi
+          echo "::add-mask::$new"
+          printf '%s' "$new" | gh secret set THREADS_ACCESS_TOKEN --repo "$REPO"
+          days=$(printf '%s' "$resp" | jq -r '(.expires_in // 0) / 86400 | floor')
+          echo "Threads token refreshed; valid for about $days more days."

@@ -69,7 +69,8 @@ def paywall(url: str) -> str | None:
 KIND_RANK = {"research": 0, "news": 1, "insight": 2, "solution": 3, "launch": 4, "learn": 5, "discussion": 6}
 TSTOP = set("""a an the and or of to in on for with from by at as is are was were be been this that these those it its into over
 under via how why what when who new your you we our can will not no than more most about after before up out show hn ask
-using use based just now one two make made says said here there all has have had his her their they them get""".split())
+using use based just now one two make made says said here there all has have had his her their they them get
+need needs needed first last next its it's getting gets""".split())
 
 
 TRACKING = re.compile(r"^(utm_|ref$|ref_|source$|fbclid$|gclid$|mc_cid$|mc_eid$|cmpid$|via$|s$|si$)")
@@ -228,24 +229,36 @@ GENERIC = {
     "solar system", "solar power", "video games", "web browser", "web search", "smart home", "human brain",
     "brain cells", "cancer cells", "stem cells", "breast cancer", "prostate cancer", "pancreatic cancer",
     "monte carlo", "error correction", "dark matter", "fossil fuels", "linux kernel",
+    # from main: more phrases that are always around ("researchers" alone is covered by NOT_A_NAME below)
+    "code release", "generative ai", "large models", "ai models", "ai model", "ai agents", "ai agent",
 }
 GENERIC_WORDS = set("""model models data system systems learning paper study research approach method methods results
 analysis framework based using toward towards network networks via benchmark dataset agent agents tool tools language
 large small new first open source code app apps time world people year years technology tech science scientists
-llm llms gpt api apis design""".split())
+llm llms gpt api apis design ceo cto cfo chief founder boss chair chairman president executive need needs
+employees staff workers ship ships shipped shipping launch launches launched
+historical history mystery mysteries secret secrets""".split())
 
 # Household names and permanent topics: always in the news, so never an "early" signal on their own.
 ESTABLISHED = set("""github gitlab openai anthropic deepmind google alphabet microsoft apple meta facebook amazon aws nvidia
 intel amd tesla spacex nasa esa jaxa isro starship starlink chatgpt claude gemini copilot grok xai youtube tiktok
 linkedin reddit wikipedia huggingface hugging face samsung huawei tsmc arm qualcomm ibm oracle netflix uber
 openai's stackoverflow iphone iphones ipad android windows linux macos ios freebsd wordpress whatsapp instagram
-doordash paypal airbnb spotify shopify salesforce crowdstrike cloudflare techcrunch covid-19 genai""".split()) | {
+doordash paypal airbnb spotify shopify salesforce crowdstrike cloudflare techcrunch covid covid-19 coronavirus pandemic
+genai""".split()) | {
     "elon musk", "sam altman", "jensen huang", "sundar pichai", "satya nadella", "mark zuckerberg", "tim cook",
     "dario amodei", "demis hassabis", "climate change", "global warming", "artificial intelligence", "hugging face",
     "united states", "white house", "silicon valley", "supreme court", "european union", "data centers",
     "data center", "data centres", "data centre", "stock market", "wall street", "social media",
     "electric vehicles", "renewable energy", "nuclear power", "space station", "mars rover", "james webb",
     "webb telescope", "black holes", "black hole", "black friday", "big tech",
+    # long-standing fields and everyday topics: real, but never "emerging"
+    "linux kernel", "machine learning", "deep learning", "solar system", "national security", "data protection",
+    "code review", "github actions", "math problems", "brain cells", "prostate cancer", "breast cancer", "lung cancer",
+    "heart disease", "climate crisis", "privacy policy", "open source", "open-source software", "cyber security",
+    "cybersecurity", "supply chain", "supply chains", "public health", "mental health", "human rights",
+    "solar cells", "solar panels", "wind turbines", "programming language", "programming languages",
+    "software engineering", "software development", "computer science", "data science", "web development",
 }
 
 # ---- words that are never part of the *name* of a technology -------------------------------------------------
@@ -344,6 +357,21 @@ def is_term(term: str) -> bool:
     return all(name_word(w) for w in words)
 
 
+BRANDS = {w for w in ESTABLISHED if " " not in w}
+
+
+def plural_stem(t: str) -> str:
+    """"coding agents" -> "coding agent": one trailing s after at least three letters, so "gas" and "bus" stay whole."""
+    return re.sub(r"(?<=[a-z]{3})s$", "", t)
+
+
+def is_generic(t: str) -> bool:
+    """Not an early signal: a household name, a product of one ("apple music"), all filler words, or a fragment."""
+    words = t.split()
+    return (t in ESTABLISHED or any(w in BRANDS for w in words)
+            or all(w in GENERIC_WORDS for w in words) or any(w in TSTOP for w in words))
+
+
 def family(sid: str) -> str:
     return sid.split("-")[0]
 
@@ -430,8 +458,8 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
                     last7[t] += 1
     scored = []
     for t, docs in by_term.items():
-        if not is_term(t):
-            continue
+        if not is_term(t) or is_generic(t):
+            continue  # not the name of one thing, or a household name / a product of one ("apple music")
         if span >= 14 and total30[t] and last7[t] / total30[t] < 0.35:
             continue
         if len(docs) / n_docs > 0.03:
@@ -458,7 +486,7 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
         words = set(t.split())
         if any(len(ids & u) / len(ids) > 0.6 for u in used) or any(words & set(p["term"].split()) and p["term"] in t for p in picked):
             continue  # same story under a different phrase
-        if any(p["term"] in (t + "s", t[:-1] if t.endswith("s") else None) for p in picked):
+        if any(plural_stem(p["term"]) == plural_stem(t) for p in picked):
             continue  # singular and plural of a term already picked ("coding agent", "coding agents")
         used.add(ids)
         docs_sorted = sorted(docs, key=lambda a: a["p"])
@@ -526,6 +554,16 @@ def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> li
         h["items"] = sorted(merged, key=lambda x: x.get("p", ""), reverse=True)[:12]
         hist[slug] = h
     cutoff = (NOW - timedelta(days=keep_days)).strftime("%Y-%m-%d")
-    # Terms flagged under older, looser rules ("look like", "air force") lose their page on the next publish.
-    out = [h for h in hist.values() if h.get("last_flagged", "") >= cutoff and is_term(h.get("term", ""))]
-    return sorted(out, key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)
+    # Terms flagged under older, looser rules ("look like", "air force", "apple music") lose their page on the next publish.
+    out = [h for h in hist.values()
+           if h.get("last_flagged", "") >= cutoff and is_term(h.get("term", "")) and not is_generic(h.get("term", ""))]
+    out.sort(key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)
+    # one page per idea: "coding agent" and "coding agents" are the same signal; keep the most recent
+    kept, stems = [], set()
+    for h in out:
+        stem = plural_stem(h.get("term", "").lower())
+        if stem in stems:
+            continue
+        stems.add(stem)
+        kept.append(h)
+    return kept
