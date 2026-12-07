@@ -1,0 +1,9 @@
+{
+  "name": "nascent-follow",
+  "private": true,
+  "type": "module",
+  "description": "Nascent follow-a-topic endpoint (Cloudflare Worker + D1). No dependencies.",
+  "scripts": {
+    "test": "node --test test/"
+  }
+}

@@ -1,0 +1,24 @@
+# Nascent follow-a-topic endpoint. NOT deployed by any workflow in this repository: deploying is a manual,
+# one-off step (see "Follow a topic by email" in the README). Runs on Cloudflare's free plan.
+name = "nascent-follow"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nascent-follow"
+database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
+
+[triggers]
+crons = ["23 3 * * *"]  # daily: delete addresses that never confirmed
+
+[vars]
+SITE_URL = "https://nascent.today"
+SITE_NAME = "Nascent"
+COMPANY_LINE = "Betttech Global Ventures Ltd. · 7 Clim Down, CT14 8EX, United Kingdom"
+FOLLOW_FROM = ""        # e.g. "Nascent <signals@nascent.today>" on a domain verified in Resend
+FOLLOW_SEND = "off"     # "on" sends real email. Leave "off" until the sender above works.
+
+# Secrets (never put these in this file):
+#   npx wrangler secret put RESEND_API_KEY
+#   npx wrangler secret put EXPORT_KEY      (any long random string; also add it to GitHub as FOLLOW_EXPORT_KEY)
