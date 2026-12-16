@@ -230,5 +230,35 @@ class FollowAndPrivacyPages(unittest.TestCase):
             self.assertIn(phrase, page, phrase)
 
 
+
+class HomepageSignUp(unittest.TestCase):
+    """The email sign-up in the homepage hero."""
+
+    def test_off_links_to_the_free_weekly_digest(self):
+        tmp = build("")
+        self.addCleanup(shutil.rmtree, tmp)
+        home = read(tmp, "index.html")
+        self.assertIn('<p class="hero-signup"><a class="btn" href="/pricing/">Get the free weekly email</a></p>', home)
+        self.assertNotIn("data-follow", home)
+        self.assertNotIn("follow.js", home)
+
+    def test_on_shows_a_one_field_form_for_all_signals(self):
+        tmp = build(ENDPOINT)
+        self.addCleanup(shutil.rmtree, tmp)
+        home = read(tmp, "index.html")
+        self.assertIn('<form class="follow follow-home" id="signup" data-follow data-topic="all" method="post">', home)
+        self.assertIn('<script src="/assets/follow.js" defer></script>', home)
+        self.assertNotIn("hero-signup", home)
+        # app.js owns id="follow" on the feed's "Follow topic" button; a second one would hide the form
+        self.assertEqual(home.count('id="follow"'), 1)
+
+    def test_building_twice_does_not_duplicate_it(self):
+        tmp = build(ENDPOINT)
+        self.addCleanup(shutil.rmtree, tmp)
+        env = {**os.environ, "SITE_URL": "https://nascent.test", "FOLLOW_ENDPOINT": ENDPOINT}
+        subprocess.run([sys.executable, os.path.join(tmp, "scripts", "build.py")], check=True, env=env, capture_output=True)
+        self.assertEqual(read(tmp, "index.html").count("data-follow"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

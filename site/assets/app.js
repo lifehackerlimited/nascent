@@ -35,6 +35,18 @@ let saved = store.get("mct-saved", {});
 let follow = store.get("mct-follow", []);              // followed topic keys
 let mute = store.get("mct-mute", []);                  // hidden source ids
 let affinity = store.get("mct-affinity", { t: {}, s: {} }); // what you open and save (this device only)
+// When you were last here, so stories published since then can be marked "New". Kept in this browser only.
+// Coming back within 30 minutes counts as the same visit, so a reload doesn't clear the markers.
+const since = (() => {
+  const v = store.get("mct-visit", null);
+  const now = Date.now();
+  const ok = v && Number.isFinite(v.at) && v.at <= now;
+  const sameVisit = ok && now - v.at < 18e5;
+  const mark = !ok ? null : sameVisit ? (Number.isFinite(v.since) ? v.since : null) : v.at;
+  store.set("mct-visit", { since: mark, at: now });
+  return mark;
+})();
+const isNew = (i) => since != null && !i.archived && Date.parse(i.published) > since;
 let archive = null;                                    // 30-day archive, loaded on demand for search
 const state = { kind: "all", topic: "", source: "", q: "", sort: "latest", limit: PAGE };
 const sourceName = (id) => (feed.sources.find((s) => s.id === id) || { name: id }).name;
@@ -279,6 +291,11 @@ function card(i, featured) {
   if (featured) node.querySelector(".card-meta").prepend(el("span", "featured-label", "Top story ·"));
   const badges = node.querySelector(".badges");
   if (i.archived) badges.append(el("span", "badge", "Archive"));
+  if (isNew(i)) {
+    const b = el("span", "badge badge-new", "New");
+    b.title = "Published since your last visit";
+    badges.append(b);
+  }
   if (i.signal) {
     const b = el("button", "badge badge-signal", "Signal");
     b.type = "button";
@@ -370,8 +387,10 @@ function render() {
   const shown = items.slice(0, state.limit);
   shown.forEach((i, n) => list.append(card(i, canFeature && n === 0)));
   const kindLabel = state.kind === "all" ? "stories" : KINDS[state.kind].label.toLowerCase();
+  const unseen = items.filter(isNew).length;
   $("#count").textContent = items.length
     ? `${items.length.toLocaleString()} ${kindLabel}${state.topic ? ` in ${feed.topics[state.topic] || state.topic}` : ""}`
+      + (unseen && unseen < items.length ? ` · ${unseen.toLocaleString()} new since your last visit` : "")
     : "";
   $("#more").hidden = items.length <= state.limit;
   $("#more").textContent = `Show more (${items.length - state.limit} left)`;

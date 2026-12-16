@@ -536,7 +536,10 @@ def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> li
     hist = {h["slug"]: h for h in prev if isinstance(h, dict) and h.get("slug")}
     for s in signals:
         slug = slugify(s["term"])
-        h = hist.get(slug) or {"slug": slug, "term": s["term"], "first_flagged": today, "peak": 0, "history": [], "items": []}
+        # first_news: how many news stories mentioned the term on the day we first flagged it. social.py uses it to
+        # say "spotted early" only when that was none.
+        h = hist.get(slug) or {"slug": slug, "term": s["term"], "first_flagged": today, "peak": 0, "history": [], "items": [],
+                               "first_news": (s.get("stages") or {}).get("news", 0)}
         h.update({
             "term": s["term"], "last_flagged": today, "score": s["score"], "first_seen": s.get("first_seen"),
             "stages": s.get("stages", {}), "sources": s.get("sources", 0), "mentions": s.get("mentions", 0),

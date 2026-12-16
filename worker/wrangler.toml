@@ -1,5 +1,6 @@
-# Nascent follow-a-topic endpoint. NOT deployed by any workflow in this repository: deploying is a manual,
-# one-off step (see "Follow a topic by email" in the README). Runs on Cloudflare's free plan.
+# Nascent follow-a-topic endpoint. NOT deployed by any workflow in this repository: deploying is a manual
+# step (see "Follow a topic by email" in the README). Runs on Cloudflare's free plan.
+# Deployed 16 Dec 2026 at https://nascent-follow.betttech.workers.dev. After changing anything in src/, deploy again.
 name = "nascent-follow"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
@@ -7,7 +8,7 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "nascent-follow"
-database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
+database_id = "9bc94bc1-b2eb-460a-8cc5-4423bca379e9"
 
 [triggers]
 crons = ["23 3 * * *"]  # daily: delete addresses that never confirmed
@@ -16,7 +17,7 @@ crons = ["23 3 * * *"]  # daily: delete addresses that never confirmed
 SITE_URL = "https://nascent.today"
 SITE_NAME = "Nascent"
 COMPANY_LINE = "Betttech Global Ventures Ltd. · 7 Clim Down, CT14 8EX, United Kingdom"
-FOLLOW_FROM = ""        # e.g. "Nascent <signals@nascent.today>" on a domain verified in Resend
+FOLLOW_FROM = "Nascent <signals@nascent.today>"   # a sender on a domain verified in Resend
 FOLLOW_SEND = "off"     # "on" sends real email. Leave "off" until the sender above works.
 
 # Secrets (never put these in this file):

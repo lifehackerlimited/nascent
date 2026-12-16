@@ -145,9 +145,16 @@ Every term that becomes a Nascent signal gets a permanent page at `/signals/<slu
 
 For anything that still gets through, add the exact term to [`scripts/signal_stoplist.txt`](scripts/signal_stoplist.txt). It is skipped from the next publish and its signal page is removed. The tests in `tests/test_signals.py` hold the real junk terms that prompted these rules.
 
-`scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky, Mastodon and Threads has secrets set. It picks the strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page with UTM tags. To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
+`scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky, Mastodon and Threads has secrets set. It posts one thing a day, the first of these that applies:
 
-Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts for the link first. On Threads the post is just the headline and the link (with a link preview card), trimmed to Threads' 500-character limit.
+1. **Spotted early.** A signal that was flagged when none of the tracked news outlets had mentioned it, at least 5 days ago, and that at least 3 news stories mention now. Once per signal. `enrich.py` records the news count on the day a signal is first flagged (`first_news` in `data/signals.json`); only signals with a recorded 0 qualify, so signals flagged before 16 December 2026 never do.
+2. **Weekly top 5**, on Fridays (change the day with the `SOCIAL_WEEKLY_DAY` variable, 0 = Monday; `off` for never): the week's strongest risers, ranked the same way as the Monday email, linking to the signals page. Skipped if fewer than three signals rose.
+3. **The daily signal.** The strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page.
+4. The day's top story with an AI summary, if there is no fresh signal.
+
+Links carry UTM tags (`utm_campaign` is `early`, `weekly` or `daily`). To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
+
+Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts first (for the link, or for the headline of a weekly or spotted-early post). On Threads the post is the headline, description, source line and one topic tag, then the link, trimmed to Threads' 500-character limit.
 
 ### Threads setup
 
@@ -174,7 +181,7 @@ GitHub's scheduler skips most `schedule` runs on this repository, so `.github/wo
 
 ## Follow a topic by email
 
-Readers need no account, so this is the way to hear from them again: a one-field form, "Email me when *X* signals rise", on every signal page, topic page and the signals index. It is **switched off** until you do the steps below; until then no form appears and nothing about the site changes.
+Readers need no account, so this is the way to hear from them again: a one-field form, "Email me when *X* signals rise", on every signal page, topic page and the signals index, and a sign-up box in the homepage hero ("Get the week's rising signals by email"). It is **switched off** until you do the steps below; until then no form appears and nothing about the site changes.
 
 How it works:
 
@@ -208,6 +215,8 @@ cd worker && node --test test/               # tokens, opt-in, unsubscribe, the 
 ```
 
 ### Switching it on
+
+Status on 16 December 2026: the endpoint is deployed at `https://nascent-follow.betttech.workers.dev` with its database, in dry-run (`FOLLOW_SEND = "off"`). Still to do: the two worker secrets (`RESEND_API_KEY`, `EXPORT_KEY`), then steps 3 and 4 below.
 
 1. **Resend:** verify a sending domain and choose a sender, e.g. `Nascent <signals@nascent.today>`.
 2. **Deploy the endpoint** (once, from `worker/`, with a free Cloudflare account):

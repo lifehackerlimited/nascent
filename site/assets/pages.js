@@ -2,7 +2,7 @@
 "use strict";
 (function () {
   const $ = (s, r = document) => r.querySelector(s);
-  const KEYS = { saved: "mct-saved", follow: "mct-follow", mute: "mct-mute", affinity: "mct-affinity", theme: "mct-theme" };
+  const KEYS = { saved: "mct-saved", follow: "mct-follow", mute: "mct-mute", affinity: "mct-affinity", theme: "mct-theme", visit: "mct-visit" };
   const get = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 
   // Theme toggle (shared with the feed page).

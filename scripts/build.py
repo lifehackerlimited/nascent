@@ -70,7 +70,7 @@ BASE = (os.environ.get("SITE_URL") or CFG["site_url"]).rstrip("/")  # SITE_URL o
 ABS = (urllib.parse.urlparse(BASE).path.rstrip("/") or "") + "/"  # e.g. "/nascent/" or "/"
 NOW = datetime.now(timezone.utc)
 UPDATED = "23 November 2026"          # terms
-PRIVACY_UPDATED = "7 December 2026"   # privacy policy
+PRIVACY_UPDATED = "16 December 2026"   # privacy policy
 P = CFG["plans"]
 CUR = P["currency"]
 KIND_ONE = {"research": "Research", "news": "News", "insight": "Insight", "solution": "Solution",
@@ -264,18 +264,19 @@ def company_line() -> str:
 FOLLOW_ID = re.compile(r"all|topic:[a-z0-9-]{1,40}|signal:[a-z0-9-]{1,60}")  # same shapes the endpoint accepts
 
 
-def follow_form(topic_id: str, label: str, anchor: bool = False) -> str:
+def follow_form(topic_id: str, label: str, anchor: bool = False, home: bool = False) -> str:
     """One-field form: "Email me when <label> signals rise". Returns "" while the feature is switched off
     (no follow.endpoint in config.json), so pages are unchanged until then. Submitted by assets/follow.js."""
     if not follow_endpoint() or not FOLLOW_ID.fullmatch(topic_id):
         return ""
     fid = "follow-" + re.sub(r"[^a-z0-9]+", "-", topic_id)
     what = f"<b>{E(label)}</b> signals rise" if topic_id != "all" else "<b>new signals</b> rise"
-    return f"""<form class="follow"{' id="follow"' if anchor else ''} data-follow data-topic="{E(topic_id)}" method="post">
-        <label for="{fid}">Email me when {what}</label>
+    ask = "Get the week's <b>rising signals</b> by email. Free." if home else f"Email me when {what}"
+    return f"""<form class="follow{' follow-home' if home else ''}"{' id="follow"' if anchor else ' id="signup"' if home else ''} data-follow data-topic="{E(topic_id)}" method="post">
+        <label for="{fid}">{ask}</label>
         <div class="follow-row">
           <input id="{fid}" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
-          <button class="btn btn-primary" type="submit">Follow</button>
+          <button class="btn btn-primary" type="submit">{'Sign up' if home else 'Follow'}</button>
         </div>
         <div class="follow-hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
         <p class="follow-note">One email a week at most. We'll send a link to confirm first, and every email has a one-click unsubscribe. <a href="{ABS}privacy/#follow">What we store</a></p>
@@ -446,7 +447,7 @@ def build_account():
       </article>
       <article class="panel" id="device-data">
         <h2>On this device</h2>
-        <p>Saved stories, followed topics, muted sources and your <b>For you</b> view live only in this browser. They're never sent to us.</p>
+        <p>Saved stories, followed topics, muted sources, your <b>For you</b> view and the time of your last visit live only in this browser. They're never sent to us.</p>
         <dl class="device-stats">
           <div><dt>Saved stories</dt><dd data-stat="saved">0</dd></div>
           <div><dt>Followed topics</dt><dd data-stat="follow">0</dd></div>
@@ -480,7 +481,7 @@ def build_legal():
       <p class="muted">Last updated {PRIVACY_UPDATED}</p>
       <p>{E(NAME)} is run by {company_line()}. We are the data controller for the personal data described here. We collect as little as possible.</p>
       <h2>Reading the site</h2>
-      <p>You don't need an account to read {E(NAME)}. {READ_COOKIES} Saved stories, followed topics, muted sources, your theme and your <b>For you</b> preferences are stored in your browser's local storage on your device only. They're never sent to us, and you can clear them at any time from the <a href="{ABS}account/">account page</a>.</p>
+      <p>You don't need an account to read {E(NAME)}. {READ_COOKIES} Saved stories, followed topics, muted sources, your theme, your <b>For you</b> preferences and the time of your last visit (used to mark stories as new) are stored in your browser's local storage on your device only. They're never sent to us, and you can clear them at any time from the <a href="{ABS}account/">account page</a>.</p>
       <p>The site is hosted on GitHub Pages. GitHub processes visitors' IP addresses to deliver the site and keep it secure (see GitHub's privacy statement).{COOKIES_SECTION}{" We count visits with GoatCounter, which uses no cookies and does not identify individual visitors." if (CFG.get("analytics") or {}).get("goatcounter") else ""}</p>
       <h2>Subscriptions and email digests</h2>
       <p>If you sign up for a plan (including the free weekly digest), we process your name, email address, plan, digest keywords and billing history to provide the service. The lawful basis is <b>performance of a contract</b>. For the free digest, the basis is your <b>consent</b>, which you can withdraw at any time by unsubscribing.</p>
@@ -871,6 +872,14 @@ def build_meta_files():
         f.write(f"window.NASCENT_CONFIG = {json.dumps(public, separators=(',', ':'))};\n")
 
 
+def home_signup() -> str:
+    """Email sign-up in the homepage hero. A plain one-field form when follow-a-topic is on; until then, a link to the
+    free weekly digest on the pricing page."""
+    if follow_endpoint():
+        return follow_form("all", "new", home=True) + f'\n      <script src="{ABS}assets/follow.js" defer></script>'
+    return f'<p class="hero-signup"><a class="btn" href="{ABS}pricing/">Get the free weekly email</a></p>'
+
+
 def build_index():
     """Refresh the generated <head> block in the hand-written index.html."""
     p = os.path.join(SITE, "index.html")
@@ -878,6 +887,7 @@ def build_index():
     block = meta(f"{NAME} — {CFG['tagline'].rstrip('.')}", CFG["description"], "")
     s = re.sub(r"<!-- meta:start -->.*?<!-- meta:end -->", f"<!-- meta:start -->\n  {block}\n  <!-- meta:end -->", s, flags=re.S)
     s = re.sub(r"<!-- footer:start -->.*?<!-- footer:end -->", f"<!-- footer:start -->\n  {footer()}\n  <!-- footer:end -->", s, flags=re.S)
+    s = re.sub(r"<!-- signup:start -->.*?<!-- signup:end -->", lambda m: f"<!-- signup:start -->\n      {home_signup()}\n      <!-- signup:end -->", s, flags=re.S)
     with open(p, "w", encoding="utf-8") as f:
         f.write(s)
 

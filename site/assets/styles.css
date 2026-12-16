@@ -343,6 +343,7 @@ button.badge { cursor: pointer; font: 600 10.5px var(--mono); }
 button.badge:hover { color: var(--text); border-color: var(--line-strong); }
 .badge-signal { color: var(--k-solution); border-color: color-mix(in srgb, var(--k-solution) 35%, transparent); }
 .badge-cover { color: var(--accent); }
+.badge-new { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .card-why { margin: 2px 0 6px; font-size: 14.5px; color: var(--text); line-height: 1.5; }
 .card-why b { font: 600 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--kc); margin-right: 6px; }
 .card-also { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 6px; font-size: 13px; }
@@ -433,6 +434,8 @@ button.badge:hover { color: var(--text); border-color: var(--line-strong); }
 .follow-status { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 .follow-status.is-ok { color: var(--k-solution); font-weight: 500; }
 .follow-status.is-error { color: var(--k-discussion); }
+.follow-home { margin: 26px 0 0; }
+.hero-signup { margin: 24px 0 0; }
 .signal-follow { display: inline-block; margin: 10px 8px 0; font: 500 12px var(--mono); color: var(--accent); }
 .signal-topics { margin: 0 0 16px; font-size: 13.5px; color: var(--faint); }
 .signal-topics a { color: var(--accent); margin-left: 6px; }

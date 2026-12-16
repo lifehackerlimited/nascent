@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Nascent social auto-poster (optional). Standard library only.
 
-Once a day (on the first refresh after SOCIAL_POST_HOUR UTC) it posts the strongest Nascent signal that hasn't been
-posted in the last 14 days to Bluesky and/or Mastodon, linking to its signal page on the site. If there's no fresh signal,
-it posts the day's top story that has an AI summary instead. Runs after build.py; remembers what it posted in
+Once a day (on the first refresh after SOCIAL_POST_HOUR UTC) it posts one thing to Bluesky, Mastodon and/or Threads.
+In order of preference:
+  1. "Spotted early": a signal Nascent flagged while none of the news outlets it tracks had covered it, and which
+     several news stories mention now. Once per signal, ever.
+  2. On Fridays, the week's top rising signals (the same ranking as the Monday email, scripts/rising.py).
+  3. The strongest Nascent signal that hasn't been posted in the last 14 days, linking to its signal page.
+  4. The day's top story that has an AI summary. Runs after build.py; remembers what it posted in
 data/state.json. Each platform is skipped unless its secrets are set, and a failure never fails the site build.
 
 Secrets (GitHub Actions):
@@ -16,6 +20,7 @@ Secrets (GitHub Actions):
 Optional env:
   MASTODON_INSTANCE  the account's server, default https://mastodon.social
   SOCIAL_POST_HOUR   hour (UTC) after which the daily post goes out, default 12
+  SOCIAL_WEEKLY_DAY  day the weekly top-5 goes out, 0 = Monday ... 6 = Sunday, default 4 (Friday); "off" for never
   SOCIAL_DRY_RUN     "1" prints the posts instead of sending them
   SOCIAL_FORCE       "1" ignores the once-a-day and hour checks (for a manual test run)
   SOCIAL_ONLY        "bluesky", "mastodon" or "threads" posts to that platform only (e.g. testing a new account)
@@ -23,6 +28,7 @@ Optional env:
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -31,7 +37,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "site", "data")
@@ -66,9 +72,18 @@ def http(method, url, headers=None, body=None, timeout=30):
         return e.code, e.read(2000).decode("utf-8", "replace")
 
 
-def utm(url, source):
+def utm(url, source, campaign="daily"):
     sep = "&" if "?" in url else "?"
-    return f"{url}{sep}utm_source={source}&utm_medium=social&utm_campaign=daily"
+    return f"{url}{sep}utm_source={source}&utm_medium=social&utm_campaign={campaign}"
+
+
+def already(p, text, link=""):
+    """Is this post already on the account? `text` is a recent post's text, `link` the page it links to.
+    Posts that link to a signal's own page are recognised by that link. The weekly and "spotted early" posts link to
+    pages other posts link to as well, so they are recognised by their headline, which carries a date or the term."""
+    if p.get("match"):
+        return p["match"] in (text or "")
+    return p["url"] in (text or "") or (link or "").split("?")[0] == p["url"]
 
 
 def nice(term):
@@ -92,10 +107,102 @@ def stage_line(stages):
 
 
 # ------------------------------------------------------------------ what to post
+EARLY_DAYS = 5   # "spotted early" needs at least this many days between our first flag and today
+EARLY_NEWS = 3   # ... and at least this many news stories mentioning the term now
+
+
+def day_month(d):
+    return f"{d.day} {d.strftime('%b')}"
+
+
+def pick_early(social, history, today=None):
+    """A signal we flagged when no news outlet we track had mentioned it, that the news has picked up since.
+
+    Only signals whose history records `first_news` (the number of news stories on the day we first flagged them,
+    written by enrich.py) can qualify, and only when that number is 0, so the claim in the post is checkable.
+    Signals flagged before that field existed never qualify."""
+    today = today or NOW.date()
+    done = set(social.get("early", []))
+    best = None
+    for h in history:
+        if not isinstance(h, dict) or h.get("slug") in done or h.get("first_news") != 0:
+            continue
+        try:
+            first = date.fromisoformat(h["first_flagged"])
+            last = date.fromisoformat(h["last_flagged"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        news = (h.get("stages") or {}).get("news", 0)
+        days = (today - first).days
+        if days < EARLY_DAYS or news < EARLY_NEWS or (today - last).days > 1:  # counts must be current
+            continue
+        if best is None or (news, days) > (best[0], best[1]):
+            best = (news, days, h, first)
+    if not best:
+        return None
+    news, days, h, first = best
+    term = nice(h["term"])
+    headline = f"Spotted early: {term}"
+    return {
+        "key": f"early:{h['slug']}", "early": h["slug"], "campaign": "early", "match": headline,
+        "headline": headline,
+        "body": (f"Nascent flagged this on {day_month(first)}, {days} days ago, when none of the news outlets we track "
+                 f"had covered it. {news} news stories mention it now."),
+        "detail": h.get("about") or "",
+        "url": f"{BASE}/signals/{h['slug']}/",
+        "card_title": f"{term}: spotted early by {CFG['site_name']}",
+        "card_desc": h.get("about") or f"Flagged by Nascent on {day_month(first)}, before the news picked it up.",
+        "tags": f"#{hashtag(term)} #EmergingTech",
+    }
+
+
+def pick_weekly(history, today=None, room=200):
+    """The week's top rising signals as one short post. `room` keeps the list inside Bluesky's 300 characters."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from rising import risers, week_signals  # the same ranking as the Monday email
+    today = today or NOW.date()
+    top = risers(week_signals(history, today))[:5]
+    lines = []
+    for n, s in enumerate(top, 1):
+        line = f"{n}. {nice(s['term'])}" + (" (new)" if s["new"] else "")
+        if len("\n".join(lines + [line])) > room:
+            break
+        lines.append(line)
+    if len(lines) < 3:
+        return None
+    week = today.isocalendar()
+    headline = f"Top {len(lines)} rising signals, week to {day_month(today)}"
+    return {
+        "key": f"week:{week[0]}-W{week[1]:02d}", "campaign": "weekly", "match": headline,
+        "headline": headline,
+        "body": "\n".join(lines),
+        "detail": "",
+        "url": f"{BASE}/signals/",
+        "card_title": f"This week's rising signals: {CFG['site_name']}",
+        "card_desc": "Ideas spreading across research papers, open-source code and discussion before mainstream news.",
+        "tags": "#EmergingTech #TechTrends",
+    }
+
+
+def weekly_day():
+    v = ENV("SOCIAL_WEEKLY_DAY").lower()
+    if v == "off":
+        return None
+    return int(v) if v.isdigit() and int(v) < 7 else 4
+
+
 def pick(social):
     posted = social.get("posted", {})
     recent = {k for k, d in posted.items() if d >= (NOW - timedelta(days=14)).strftime("%Y-%m-%d")}
-    hist = {h["slug"]: h for h in load("signals.json", [])}
+    history = load("signals.json", [])
+    early = pick_early(social, history)
+    if early:
+        return early
+    if NOW.weekday() == weekly_day():
+        weekly = pick_weekly(history)
+        if weekly and weekly["key"] not in posted:
+            return weekly
+    hist = {h["slug"]: h for h in history}
     feed = load("feed.json", {})
     sigs = [s for s in feed.get("signals", []) if s.get("slug") in hist and s["slug"] not in recent]
     # Prefer ideas the mainstream hasn't picked up yet; that's the whole point of a signal.
@@ -154,7 +261,7 @@ def post_bluesky(p):
     if not (handle and pw):
         return "skipped (no BLUESKY_HANDLE / BLUESKY_APP_PASSWORD)"
     pds = "https://bsky.social/xrpc"
-    target = utm(p["url"], "bluesky")
+    target = utm(p["url"], "bluesky", p.get("campaign", "daily"))
     p = dict(p, link=re.sub(r"^https?://", "", p["url"]).rstrip("/"))  # short visible link; the facet carries the full URL
     text = compose(p, 300)
     if DRY:
@@ -169,8 +276,8 @@ def post_bluesky(p):
     st, af = http("GET", f"{pds}/app.bsky.feed.getAuthorFeed?actor={urllib.parse.quote(did)}&limit=10", auth)
     if st == 200:
         for f in af.get("feed", []):
-            ext = ((f.get("post", {}).get("record", {}).get("embed") or {}).get("external") or {})
-            if ext.get("uri", "").split("?")[0] == p["url"]:
+            rec = f.get("post", {}).get("record", {})
+            if already(p, rec.get("text", ""), ((rec.get("embed") or {}).get("external") or {}).get("uri", "")):
                 return "already posted"
     record = {"$type": "app.bsky.feed.post", "text": text, "langs": ["en"],
               "createdAt": NOW.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
@@ -201,7 +308,7 @@ def post_mastodon(p):
     if not inst.startswith("http"):
         inst = "https://" + inst
     # hashtags are how people find posts on Mastodon; they go with the detail line, which is dropped first if long
-    p = dict(p, link=utm(p["url"], "mastodon"), detail="\n\n".join(x for x in (p["detail"], p.get("tags")) if x))
+    p = dict(p, link=utm(p["url"], "mastodon", p.get("campaign", "daily")), detail="\n\n".join(x for x in (p["detail"], p.get("tags")) if x))
     text = compose(p, 500, url_len=23)  # Mastodon shows a link preview card from the page's og: tags
     if DRY:
         return "dry run:\n" + text
@@ -211,7 +318,7 @@ def post_mastodon(p):
     if st != 200:
         return f"login failed ({st})"
     st, recent = http("GET", f"{inst}/api/v1/accounts/{me['id']}/statuses?limit=10&exclude_replies=true", auth)
-    if st == 200 and any(p["url"] in (x.get("content") or "") for x in recent):
+    if st == 200 and any(already(p, html.unescape(x.get("content") or "")) for x in recent):
         return "already posted"
     key = hashlib.sha256(f"{p['key']}|{TODAY}".encode()).hexdigest()
     st, res = http("POST", f"{inst}/api/v1/statuses",
@@ -264,7 +371,7 @@ def post_threads(p):
     token = ENV("THREADS_ACCESS_TOKEN")
     if not token:
         return "skipped (no THREADS_ACCESS_TOKEN)"
-    p = dict(p, link=utm(p["url"], "threads"))
+    p = dict(p, link=utm(p["url"], "threads", p.get("campaign", "daily")))
     text = threads_text(p)
     if DRY:
         return "dry run:\n" + text
@@ -278,7 +385,7 @@ def post_threads(p):
     st, recent = http("GET", f"{THREADS_API}/me/threads?{qs({'fields': 'id,text,link_attachment_url', 'limit': 10})}")
     if st == 200 and isinstance(recent, dict):
         for t in recent.get("data", []):
-            if p["url"] in (t.get("text") or "") or (t.get("link_attachment_url") or "").split("?")[0] == p["url"]:
+            if already(p, t.get("text") or "", t.get("link_attachment_url") or ""):
                 return "already posted"
     st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form,
                    enc({"media_type": "TEXT", "text": text, "link_attachment": p["link"]}))
@@ -332,6 +439,8 @@ def main():
         social["last_date"] = TODAY
         posted = social.setdefault("posted", {})
         posted[p["key"]] = TODAY
+        if p.get("early"):  # kept for good, so a signal is only ever "spotted early" once
+            social["early"] = (social.get("early", []) + [p["early"]])[-500:]
         cutoff = (NOW - timedelta(days=60)).strftime("%Y-%m-%d")
         social["posted"] = {k: d for k, d in posted.items() if d >= cutoff}
         json.dump(state, open(os.path.join(DATA, "state.json"), "w"), ensure_ascii=False, separators=(",", ":"))
