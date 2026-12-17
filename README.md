@@ -216,7 +216,7 @@ cd worker && node --test test/               # tokens, opt-in, unsubscribe, the 
 
 ### Switching it on
 
-Status on 17 December 2026: **on.** The endpoint is deployed at `https://nascent-follow.betttech.workers.dev` with its database and secrets, sends real confirmation emails, and the forms are on the site. `WEEKLY_FOLLOWERS` is `dry-run` until a weekly-check has been read. The steps below are how it was done.
+Status on 17 December 2026: **on.** The endpoint is deployed at `https://nascent-follow.betttech.workers.dev` with its database and secrets, sends real confirmation emails, and the forms are on the site. `WEEKLY_FOLLOWERS` is `send`, so followers get the Monday email. The steps below are how it was done.
 
 1. **Resend:** verify a sending domain and choose a sender, e.g. `Nascent <signals@nascent.today>`.
 2. **Deploy the endpoint** (once, from `worker/`, with a free Cloudflare account):
