@@ -42,15 +42,26 @@ Email (paper or project lead):
 >
 > [YOUR NAME]
 
-## This week's candidates (16 Dec 2026)
+## This week's candidates (17 Dec 2026)
+
+Every signal below was live on the site and still listed the source when this was checked.
 
 | Signal | Source to tell | Signal page |
 |---|---|---|
-| Agent memory | arXiv 2612.25039, 2612.21580 and 2612.21492 (three separate groups) | https://nascent.today/signals/agent-memory/ |
-| Decision models | arXiv 2612.19660 and 2612.17970 | https://nascent.today/signals/decision-models/ |
-| NetHack | "NetHack+: A Configurable Environment for Long-Horizon Agent Research" (Hugging Face Papers 2612.06161) | https://nascent.today/signals/nethack/ |
-| Elliptic curve | arXiv 2612.13694 (quantum attacks on elliptic curve cryptography) | https://nascent.today/signals/elliptic-curve/ |
+| Agent memory | arXiv 2612.25039, 2612.21580 and 2612.21492 (three separate groups); also the Show HN maker of github.com/A79-ai/ampup-memory | https://nascent.today/signals/agent-memory/ |
+| Agent harnesses | arXiv 2612.25069 (AnchorOpt) and 2612.02442 (Freehand); Hugging Face Papers 2612.25663 (NavRSI) | https://nascent.today/signals/agent-harnesses/ |
+| Decision models | arXiv 2612.19660 and 2612.17970; Hugging Face Papers 2612.26255 (JevAgent) | https://nascent.today/signals/decision-models/ |
 | MCP server | arXiv 2612.16868 (malicious MCP server packages) | https://nascent.today/signals/mcp-server/ |
-| hotd0g | github.com/lostfnm/hotd0g | https://nascent.today/signals/hotd0g/ |
+| Agent security | arXiv 2612.25451 (ATTRACK); the DEV Community author of "3 months building an open-source AI agent security tool" | https://nascent.today/signals/agent-security/ |
+| Voice agents | arXiv 2612.12906 (Ermis Voice); Hugging Face Papers 2612.14829 (X-Live) | https://nascent.today/signals/voice-agents/ |
+| NetHack | "NetHack+: A Configurable Environment for Long-Horizon Agent Research" (Hugging Face Papers 2612.06161) | https://nascent.today/signals/nethack/ |
 
-Check the signal page still lists the source before you write; the list changes as new stories arrive.
+Left out on purpose:
+
+- **hotd0g**: the source is a published iOS zero-day exploit. Don't write to its author to promote the page.
+- **GPT-6.3, Qwen4**: big-company model releases; nobody to tell.
+- **Prompt injection, flow matching, LLM inference, humanoid robot**: long lists of papers with no single one that
+  stands out. Fine to use if you spot an author you already follow.
+
+Check the signal page still lists the source before you write; the list changes as new stories arrive, and a
+signal can lose its page if the filter is tightened (elliptic curve did on 17 Dec).
