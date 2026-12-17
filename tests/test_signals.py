@@ -223,6 +223,27 @@ class LivePanel(unittest.TestCase):
         self.assertEqual(len([t for t in got if t.startswith("lattice prover")]), 1)
 
 
+class PluralStem(unittest.TestCase):
+    def test_singular_and_plural_share_a_stem(self):
+        for one, many in (("coding agent", "coding agents"), ("agent harness", "agent harnesses"),
+                          ("vector database", "vector databases"), ("agent sandbox", "agent sandboxes"),
+                          ("model patch", "model patches"), ("neural mesh", "neural meshes")):
+            self.assertEqual(enrich.plural_stem(one), enrich.plural_stem(many), one)
+
+    def test_words_that_only_look_plural_are_left_whole(self):
+        for t in ("agent harness", "noisy gas", "city bus", "wireless", "kubernetes cluster"):
+            self.assertEqual(enrich.plural_stem(t), t)
+
+    def test_different_ideas_do_not_merge(self):
+        self.assertNotEqual(enrich.plural_stem("agent harness"), enrich.plural_stem("agent memory"))
+
+    def test_history_keeps_one_page_for_agent_harness(self):
+        today = enrich.NOW.strftime("%Y-%m-%d")
+        prev = [{"slug": enrich.slugify(t), "term": t, "score": 60, "peak": 60, "first_flagged": today,
+                 "last_flagged": today, "history": [[today, 60]], "items": []} for t in ("agent harnesses", "agent harness")]
+        self.assertEqual(len(enrich.update_signal_history(prev, [])), 1)
+
+
 class History(unittest.TestCase):
     def entry(self, term):
         today = enrich.NOW.strftime("%Y-%m-%d")

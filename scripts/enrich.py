@@ -368,8 +368,12 @@ BRANDS = {w for w in ESTABLISHED if " " not in w}
 
 
 def plural_stem(t: str) -> str:
-    """"coding agents" -> "coding agent": one trailing s after at least three letters, so "gas" and "bus" stay whole."""
-    return re.sub(r"(?<=[a-z]{3})s$", "", t)
+    """"coding agents" -> "coding agent", "agent harnesses" -> "agent harness". Words that end in s, x, z, ch or sh
+    take -es; otherwise one trailing s goes, after at least three letters, so "gas" and "bus" stay whole. A final
+    double s is not a plural ("harness", "wireless")."""
+    if re.search(r"(?:ss|x|z|ch|sh)es$", t):
+        return t[:-2]
+    return re.sub(r"(?<=[a-z]{2}[a-rt-z])s$", "", t)
 
 
 def is_generic(t: str) -> bool:
