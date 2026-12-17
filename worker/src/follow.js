@@ -88,6 +88,7 @@ export async function subscribe({ email: rawEmail, topics: rawTopics, honeypot }
       siteName: deps.siteName, siteUrl: deps.siteUrl, company: deps.company,
     }));
   } catch (err) {
+    console.error("confirmation email failed:", err && err.message); // the provider's reason, never the address
     if (existing) await deps.store.put({ ...rec, ...previous }); // let them try again straight away
     else await deps.store.remove(email);
     throw new FollowError(502, "send_failed", "We couldn't send the confirmation email. Please try again.");

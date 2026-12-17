@@ -7,14 +7,15 @@
 // FOLLOW_FROM. Anything else is a dry run, so a half-configured deploy can't email anyone.
 
 export class ResendSender {
-  constructor(apiKey, from, fetchImpl = fetch) { this.apiKey = apiKey; this.from = from; this.fetch = fetchImpl; }
+  // The wrapper matters: calling the platform's fetch as a method of this object fails on Workers ("Illegal invocation").
+  constructor(apiKey, from, fetchImpl = fetch) { this.apiKey = apiKey; this.from = from; this.fetch = (...args) => fetchImpl(...args); }
   async send(m) {
     const res = await this.fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", "User-Agent": "Nascent-Follow/1.0" },
       body: JSON.stringify({ from: this.from, to: [m.to], subject: m.subject, html: m.html, text: m.text, headers: m.headers }),
     });
-    if (!res.ok) throw new Error(`Resend answered ${res.status}`);
+    if (!res.ok) throw new Error(`Resend answered ${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
   }
 }
 

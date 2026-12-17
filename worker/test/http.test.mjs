@@ -148,3 +148,12 @@ test("the Resend sender posts one message with the unsubscribe headers (no netwo
   assert.equal(body.headers["List-Unsubscribe"], "<https://x/u>");
   await assert.rejects(new ResendSender("k", "f", async () => new Response("no", { status: 422 })).send({ to: "a@b.co" }));
 });
+
+test("ResendSender calls fetch as a plain function, as Workers requires", async () => {
+  // The platform's fetch throws "Illegal invocation" when called as a method of another object.
+  function strictFetch() {
+    if (this !== undefined) throw new TypeError("Illegal invocation");
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  }
+  await new ResendSender("re_test", "Nascent <signals@example.com>", strictFetch).send({ to: "a@b.co", subject: "s", html: "h", text: "t", headers: {} });
+});
