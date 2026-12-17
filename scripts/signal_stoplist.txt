@@ -19,6 +19,11 @@ remote access
 customer data
 private chats
 parental controls
+random number
+key recovery
+
+# long-established technology that keeps turning up in unrelated stories
+webrtc
 
 # fragments of a longer phrase or a single headline
 agentic data

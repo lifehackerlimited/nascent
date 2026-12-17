@@ -19,7 +19,8 @@ MORE_REAL_JUNK = ["look back", "take some", "preliminary study", "ceo jensen", "
 # fields, everyday topics, a famous object and fragments of one telescope's name.
 DECEMBER_JUNK = ["neurips", "deepseek", "hashicorp", "postgresql", "python library", "operating system",
                  "space telescope", "roman space", "human spaceflight", "cyber attacks", "social engineering",
-                 "elliptic curve", "curve cryptography", "orion nebula", "milky way"]
+                 "elliptic curve", "curve cryptography", "orion nebula", "milky way",
+                 "random number", "key recovery", "webrtc"]
 REAL_GOOD = ["post-quantum cryptography", "speculative decoding", "prompt injection", "coding agent", "mcp servers",
              "formal verification", "humanoid robot", "quantum sensors", "riemann hypothesis", "flow matching",
              "weight-space programming", "on-policy distillation", "agent harnesses", "bitter lesson", "digital twins",
