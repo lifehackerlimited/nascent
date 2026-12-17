@@ -22,6 +22,8 @@ parental controls
 
 # fragments of a longer phrase or a single headline
 agentic data
+roman space
+roman telescope
 quasi-polynomial quantum
 
 # people and events

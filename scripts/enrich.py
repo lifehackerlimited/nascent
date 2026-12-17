@@ -245,7 +245,10 @@ intel amd tesla spacex nasa esa jaxa isro starship starlink chatgpt claude gemin
 linkedin reddit wikipedia huggingface hugging face samsung huawei tsmc arm qualcomm ibm oracle netflix uber
 openai's stackoverflow iphone iphones ipad android windows linux macos ios freebsd wordpress whatsapp instagram
 doordash paypal airbnb spotify shopify salesforce crowdstrike cloudflare techcrunch covid covid-19 coronavirus pandemic
-genai""".split()) | {
+genai
+neurips icml iclr cvpr siggraph defcon
+deepseek mistral perplexity hashicorp mongodb redis nintendo sony boeing stripe figma slack discord
+postgresql postgres mysql sqlite kubernetes docker python javascript typescript java golang""".split()) | {
     "elon musk", "sam altman", "jensen huang", "sundar pichai", "satya nadella", "mark zuckerberg", "tim cook",
     "dario amodei", "demis hassabis", "climate change", "global warming", "artificial intelligence", "hugging face",
     "united states", "white house", "silicon valley", "supreme court", "european union", "data centers",
@@ -259,6 +262,10 @@ genai""".split()) | {
     "cybersecurity", "supply chain", "supply chains", "public health", "mental health", "human rights",
     "solar cells", "solar panels", "wind turbines", "programming language", "programming languages",
     "software engineering", "software development", "computer science", "data science", "web development",
+    # live as signals in December 2026: decades-old fields, everyday topics and famous objects, not new ideas
+    "operating system", "operating systems", "space telescope", "space telescopes", "human spaceflight",
+    "cyber attack", "cyber attacks", "cyberattack", "cyberattacks", "social engineering",
+    "elliptic curve", "elliptic curves", "curve cryptography", "orion nebula", "milky way",
 }
 
 # ---- words that are never part of the *name* of a technology -------------------------------------------------

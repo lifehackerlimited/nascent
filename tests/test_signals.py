@@ -15,6 +15,11 @@ REAL_JUNK = ["look like", "model built", "deep dive", "air force", "doordash"]
 MORE_REAL_JUNK = ["look back", "take some", "preliminary study", "ceo jensen", "san francisco", "bug reports",
                   "health records", "alice huang", "cop31", "wordpress", "genai", "training data", "too many",
                   "shuts down", "big tech", "next generation", "getting started", "surprisingly simple"]
+# Live on the signals page on 17 December 2026: a conference, long-established companies and software, decades-old
+# fields, everyday topics, a famous object and fragments of one telescope's name.
+DECEMBER_JUNK = ["neurips", "deepseek", "hashicorp", "postgresql", "python library", "operating system",
+                 "space telescope", "roman space", "human spaceflight", "cyber attacks", "social engineering",
+                 "elliptic curve", "curve cryptography", "orion nebula", "milky way"]
 REAL_GOOD = ["post-quantum cryptography", "speculative decoding", "prompt injection", "coding agent", "mcp servers",
              "formal verification", "humanoid robot", "quantum sensors", "riemann hypothesis", "flow matching",
              "weight-space programming", "on-policy distillation", "agent harnesses", "bitter lesson", "digital twins",
@@ -44,6 +49,10 @@ class TermShape(unittest.TestCase):
     def test_the_real_junk_signals_are_not_terms(self):
         for t in REAL_JUNK + MORE_REAL_JUNK:
             self.assertFalse(enrich.is_term(t), t)
+
+    def test_established_names_and_old_fields_from_december_are_rejected(self):
+        for t in DECEMBER_JUNK:
+            self.assertTrue(not enrich.is_term(t) or enrich.is_generic(t), t)
 
     def test_real_good_signals_are_still_terms(self):
         for t in REAL_GOOD:
@@ -85,7 +94,7 @@ class TermShape(unittest.TestCase):
         self.assertFalse(any("pok" in t.split() or "mon" in t.split() for t in enrich.terms_of("Pokémon cards graded by robots")))
         self.assertIn("pokémon cards", enrich.terms_of("Pokémon cards graded by robots"))
         self.assertNotIn("don", " ".join(enrich.terms_of("Robots don't dream")).split())
-        self.assertIn("deepseek", enrich.terms_of("DeepSeek's weights leak"))
+        self.assertIn("openrouter", enrich.terms_of("OpenRouter's weights leak"))
 
     def test_version_numbers_and_household_names_are_not_signals(self):
         for t in ("v1.0", "v2", "openai", "iphone", "jensen huang", "spacex starship", "machine learning", "real world"):
