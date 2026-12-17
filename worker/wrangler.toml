@@ -18,7 +18,7 @@ SITE_URL = "https://nascent.today"
 SITE_NAME = "Nascent"
 COMPANY_LINE = "Betttech Global Ventures Ltd. · 7 Clim Down, CT14 8EX, United Kingdom"
 FOLLOW_FROM = "Nascent <signals@nascent.today>"   # a sender on a domain verified in Resend
-FOLLOW_SEND = "off"     # "on" sends real email. Leave "off" until the sender above works.
+FOLLOW_SEND = "on"      # "on" sends real email; anything else is a dry run.
 
 # Secrets (never put these in this file):
 #   npx wrangler secret put RESEND_API_KEY

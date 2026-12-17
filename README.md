@@ -181,7 +181,7 @@ GitHub's scheduler skips most `schedule` runs on this repository, so `.github/wo
 
 ## Follow a topic by email
 
-Readers need no account, so this is the way to hear from them again: a one-field form, "Email me when *X* signals rise", on every signal page, topic page and the signals index, and a sign-up box in the homepage hero ("Get the week's rising signals by email"). It is **switched off** until you do the steps below; until then no form appears and nothing about the site changes.
+Readers need no account, so this is the way to hear from them again: a one-field form, "Email me when *X* signals rise", on every signal page, topic page and the signals index, and a sign-up box in the homepage hero ("Get the week's rising signals by email"). With no `follow.endpoint` in `config.json` it is off: no form appears and nothing about the site changes.
 
 How it works:
 
@@ -216,7 +216,7 @@ cd worker && node --test test/               # tokens, opt-in, unsubscribe, the 
 
 ### Switching it on
 
-Status on 16 December 2026: the endpoint is deployed at `https://nascent-follow.betttech.workers.dev` with its database, in dry-run (`FOLLOW_SEND = "off"`). Still to do: the two worker secrets (`RESEND_API_KEY`, `EXPORT_KEY`), then steps 3 and 4 below.
+Status on 17 December 2026: **on.** The endpoint is deployed at `https://nascent-follow.betttech.workers.dev` with its database and secrets, sends real confirmation emails, and the forms are on the site. `WEEKLY_FOLLOWERS` is `dry-run` until a weekly-check has been read. The steps below are how it was done.
 
 1. **Resend:** verify a sending domain and choose a sender, e.g. `Nascent <signals@nascent.today>`.
 2. **Deploy the endpoint** (once, from `worker/`, with a free Cloudflare account):

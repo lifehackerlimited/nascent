@@ -34,8 +34,8 @@
     "portal": "https://billing.stripe.com/p/login/4gM4gz6lE80egBLdG5d3i01"
   },
   "follow": {
-    "_readme": "Follow a topic by email. Leave endpoint empty to keep the follow forms off the site. Set it to the address of the deployed worker/ (see README) to switch them on.",
-    "endpoint": ""
+    "_readme": "Follow a topic by email. The address of the deployed worker/ (see README). Empty it to take the follow forms off the site.",
+    "endpoint": "https://nascent-follow.betttech.workers.dev"
   },
   "founder_code": "FOUNDER",
   "institution_pilot": {

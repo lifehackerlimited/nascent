@@ -356,7 +356,9 @@ class WeeklyJob(unittest.TestCase):
 
     def test_followers_are_left_out_without_an_endpoint_or_export_key(self):
         for missing in ("FOLLOW_ENDPOINT", "FOLLOW_EXPORT_KEY"):
-            result, fetch, _, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send", missing: ""})
+            # config.json has the real endpoint now, so "no endpoint" means none there either
+            with mock.patch.dict(rising.CFG, {"follow": {"endpoint": ""}}):
+                result, fetch, _, to = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send", missing: ""})
             self.assertEqual(result["followers"], "skipped", missing)
             fetch.assert_not_called()
             self.assertEqual(len(to), 3)

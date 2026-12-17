@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- meta:start -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://*.googletagmanager.com; style-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://*.googletagmanager.com; style-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com; connect-src 'self' https://nascent-follow.betttech.workers.dev https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark light">
   <title>Nascent — Technology, at the moment it&#x27;s born</title>
@@ -74,7 +74,17 @@
         <div><dt>Updated</dt><dd id="stat-updated">—</dd></div>
       </dl>
       <!-- signup:start -->
-      <p class="hero-signup"><a class="btn" href="/pricing/">Get the free weekly email</a></p>
+      <form class="follow follow-home" id="signup" data-follow data-topic="all" method="post">
+        <label for="follow-all">Get the week's <b>rising signals</b> by email. Free.</label>
+        <div class="follow-row">
+          <input id="follow-all" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="you@example.com">
+          <button class="btn btn-primary" type="submit">Sign up</button>
+        </div>
+        <div class="follow-hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+        <p class="follow-note">One email a week at most. We'll send a link to confirm first, and every email has a one-click unsubscribe. <a href="/privacy/#follow">What we store</a></p>
+        <p class="follow-status" role="status" aria-live="polite" hidden></p>
+      </form>
+      <script src="/assets/follow.js" defer></script>
       <!-- signup:end -->
     </div>
   </section>

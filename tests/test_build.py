@@ -70,9 +70,9 @@ class FollowSwitchedOff(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp)
 
-    def test_the_repository_ships_with_the_feature_off(self):
+    def test_the_repository_endpoint_is_empty_or_https(self):
         with open(os.path.join(ROOT, "config.json")) as f:
-            self.assertEqual(json.load(f)["follow"]["endpoint"], "")
+            self.assertRegex(json.load(f)["follow"]["endpoint"], r"^(https://[a-z0-9.-]+)?$")
 
     def test_no_page_has_a_follow_form_or_loads_the_follow_script(self):
         for path in ("signals/world-models/index.html", "signals/index.html", "topics/ai/index.html", "index.html"):
