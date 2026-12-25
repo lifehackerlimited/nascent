@@ -4,7 +4,8 @@
 Stripe is the subscriber list (including the free plan), so there's no database to run or protect.
 Each plan's Stripe price carries metadata `nascent_plan` = free | pro | student | team.
 Choices made at checkout (keywords, digest frequency, team emails) come from the Checkout Session's
-custom fields.
+custom fields. To change them later, set `keywords`, `frequency` (daily or weekly) or `teamemails` in the
+subscription's metadata in Stripe.
 
 Modes:
   python scripts/digest.py daily         Daily digest for Pro/Student/Team subscribers who chose daily. On Mondays
@@ -93,6 +94,9 @@ def subscribers() -> list[dict]:
                 val = (f.get("text") or {}).get("value") or (f.get("dropdown") or {}).get("value")
                 if val:
                     fields[f["key"]] = val
+            # Changes asked for by email: set these on the subscription in Stripe (Metadata) and they win.
+            meta = sub.get("metadata") or {}
+            fields.update({k: meta[k] for k in ("keywords", "frequency", "teamemails") if meta.get(k)})
             emails = [cust.get("email")]
             if plan == "team":
                 extra = re.split(r"[,;\s]+", fields.get("teamemails", ""))
@@ -174,7 +178,7 @@ def render(sub, feed, archive, weekly: bool, api_url: str | None = None):
                  f'<table width="100%" cellpadding="0" cellspacing="0">{"".join(map(story_html, top))}</table>')
     if api_url:
         parts.append(f'<p style="font:13px -apple-system,sans-serif;color:#4b5260;margin-top:24px"><b>Your team API</b> (keep private): '
-                     f'<a href="{E(api_url)}feed.json">{E(api_url)}feed.json</a> and <a href="{E(api_url)}archive.json">archive.json</a> (180 days).</p>')
+                     f'<a href="{E(api_url)}feed.json">{E(api_url)}feed.json</a> and <a href="{E(api_url)}archive.json">archive.json</a> (up to the last 10 weeks).</p>')
     if not paid:
         parts.append(f'<p style="font:14px -apple-system,sans-serif;margin-top:24px">Want this every morning, filtered to your keywords, with an AI brief? '
                      f'<a href="{SITE}/pricing/">Try Pro free for {CFG["plans"]["trial_days"]} days</a>.</p>')
@@ -182,7 +186,7 @@ def render(sub, feed, archive, weekly: bool, api_url: str | None = None):
     c = CFG["company"]
     footer = (f'<p style="font:12px -apple-system,sans-serif;color:#9097a3;margin-top:32px;border-top:1px solid #e6e6e1;padding-top:14px">'
               f'You get this because you subscribed to {E(NAME)} ({E(sub["plan"].title())}). '
-              f'<a href="{E(portal)}">Change keywords, plan or unsubscribe</a> · <a href="{SITE}">Open {E(NAME)}</a><br>'
+              f'<a href="{E(portal)}">Change plan or unsubscribe</a> · <a href="mailto:{E(c["email"])}?subject=Nascent%20digest%20keywords">Change keywords</a> · <a href="{SITE}">Open {E(NAME)}</a><br>'
               f'{E(c["name"])} · {E(c["email"])}</p>')
     body = (f'<!doctype html><html><body style="margin:0;background:#f6f6f3">'
             f'<div style="max-width:640px;margin:0 auto;padding:28px 22px;background:#ffffff">'
@@ -201,11 +205,8 @@ def send(messages: list[dict]):
                 f.write(m["html"])
         print(f"No RESEND_API_KEY/DIGEST_FROM: wrote {len(messages)} previews to {PREVIEW_DIR}", file=sys.stderr)
         return
-    for n in range(0, len(messages), 100):
-        batch = [{"from": sender, **m} for m in messages[n:n + 100]]
-        get_json("https://api.resend.com/emails/batch",
-                 {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, json.dumps(batch).encode())
-    print(f"Sent {len(messages)} digests.", file=sys.stderr)
+    sent = rising.deliver(messages, key, sender, f"nascent-daily/{NOW:%Y-%m-%d}", get_json)
+    print(f"Sent {sent} digests.", file=sys.stderr)
 
 
 # ------------------------------------------------------------------ modes
@@ -234,14 +235,24 @@ def mode_daily():
         api = f"{SITE}/{team_path(s['id'])}" if s["plan"] == "team" and ENV("ARCHIVE_KEY") else None
         subject, body, text, portal = render(s, feed, archive, weekly, api)
         for e in s["emails"]:
-            msgs.append({"to": [e], "subject": subject, "html": body, "text": text,
+            msgs.append({"to": [e], "ref": s["id"], "subject": subject, "html": body, "text": text,
                          "headers": {"List-Unsubscribe": f"<{portal}>"}})
+    problems = []
     if msgs:
-        send(msgs)
+        try:
+            send(msgs)
+        except RuntimeError as e:  # the weekly email below must still go out
+            problems.append(f"digests: {e}")
     if students_to_check:
         print(f"Student plans without an academic email (please review in Stripe): {len(students_to_check)}", file=sys.stderr)
     if weekly_day:
-        rising.mode_weekly(NOW.date(), free_emails(subs), feed, archive)
+        try:
+            if rising.mode_weekly(NOW.date(), free_emails(subs), feed, archive)["followers"] == "failed":
+                problems.append("weekly: followers were not emailed because their list could not be read")
+        except RuntimeError as e:
+            problems.append(f"weekly: {e}")
+    if problems:  # a failed job is run again an hour later by heartbeat.yml, and reaches only those still waiting
+        sys.exit("; ".join(problems))
 
 
 def mode_weekly_check():

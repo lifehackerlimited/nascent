@@ -6,7 +6,8 @@ name: Refresh heartbeat
 #
 # Only one heartbeat can exist at a time: a new one cancels any that is still waiting (cancel-in-progress).
 # The cron below is only a backup that restarts the loop if it ever breaks.
-# To stop the loop: disable this workflow in the repository's Actions tab.
+# After 07:00 UTC it also starts the day's email job (digest.yml), once.
+# To stop the loop: disable this workflow in the repository's Actions tab. That stops the emails too.
 
 on:
   workflow_dispatch:
@@ -30,6 +31,22 @@ jobs:
     steps:
       - name: Start a site refresh
         run: gh workflow run publish.yml -R "$GITHUB_REPOSITORY" --ref main
+      - name: Send the morning emails if today's haven't gone
+        # After 07:00 UTC, unless today already has a "daily" run that worked or is still going, or three that failed.
+        # "weekly-check" runs send nothing, so they don't count. A problem here must never stop the site refresh.
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [ "$(date -u +%-H)" -lt 7 ]; then echo "Before 07:00 UTC."; exit 0; fi
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow digest.yml --created "$(date -u +%F)" --limit 50 \
+                   --json event,displayTitle,status,conclusion \
+                   --jq '[.[] | select(.event == "schedule" or .displayTitle == "Email digests: daily")]')
+          done=$(jq '[.[] | select(.status != "completed" or .conclusion == "success")] | length' <<<"$runs")
+          tries=$(jq length <<<"$runs")
+          echo "Today: $tries daily run(s), $done sent or under way."
+          if [ "$done" -eq 0 ] && [ "$tries" -lt 3 ]; then
+            gh workflow run digest.yml -R "$GITHUB_REPOSITORY" --ref main -f job=daily
+          fi
       - name: Wait about an hour
         run: sleep 3300
       - name: Start the next heartbeat

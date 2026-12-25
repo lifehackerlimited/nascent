@@ -25,6 +25,7 @@ SIGNALS = [
      "last_flagged": "2027-01-08", "first_seen": "2026-12-30T00:00:00Z", "sources": 6, "mentions": 9, "topics": ["ai"],
      "about": "World models let an AI system predict what happens next & plan ahead.",
      "stages": {"paper": 4, "code": 2, "talk": 3, "news": 0},
+     "aliases": ["world-model"],
      "history": [["2027-01-02", 60], ["2027-01-05", 80], ["2027-01-08", 74]],
      "items": [{"id": "1", "t": "A paper on world models", "u": "https://example.org/p", "s": "arXiv", "k": "research", "p": "2027-01-07T09:00:00Z"}]},
     {"slug": "one-day-old", "term": "one day old", "score": 55, "peak": 55, "first_flagged": "2027-01-08",
@@ -33,7 +34,11 @@ SIGNALS = [
 ]
 
 
-def build(follow_endpoint=""):
+RETIRED = {"christmas-tree": {"term": "christmas tree", "first_flagged": "2026-12-20", "last_flagged": "2026-12-25"},
+           "world-models": {"term": "world models"}, "../oops": {"term": "x"}}
+
+
+def build(follow_endpoint="", retired=None):
     """Build the site into a temp folder and return it (caller removes it)."""
     tmp = tempfile.mkdtemp(prefix="nascent-build-")
     shutil.copytree(os.path.join(ROOT, "scripts"), os.path.join(tmp, "scripts"), ignore=shutil.ignore_patterns("__pycache__"))
@@ -49,6 +54,9 @@ def build(follow_endpoint=""):
     for name, data in (("feed.json", FEED), ("signals.json", SIGNALS)):
         with open(os.path.join(tmp, "site", "data", name), "w") as f:
             json.dump(data, f)
+    if retired is not None:
+        with open(os.path.join(tmp, "site", "data", "retired.json"), "w") as f:
+            json.dump(retired, f)
     env = {**os.environ, "SITE_URL": "https://nascent.test", "FOLLOW_ENDPOINT": follow_endpoint}
     subprocess.run([sys.executable, os.path.join(tmp, "scripts", "build.py")], check=True, env=env, capture_output=True)
     return tmp
@@ -202,6 +210,36 @@ class SignalPages(unittest.TestCase):
         self.assertIn("<loc>https://nascent.test/signals/one-day-old/</loc>", sitemap)
         self.assertNotIn("/follow/", sitemap)
         self.assertIn("Disallow: /follow/", read(self.tmp, "robots.txt"))
+
+
+class OldSignalAddresses(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = build(ENDPOINT, RETIRED)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def test_another_address_for_a_signal_redirects_to_its_page(self):
+        page = read(self.tmp, "signals/world-model/index.html")
+        self.assertIn('http-equiv="refresh" content="0; url=/signals/world-models/"', page)
+        self.assertIn('<link rel="canonical" href="https://nascent.test/signals/world-models/">', page)
+
+    def test_a_retired_signal_says_so_and_is_not_indexed(self):
+        page = read(self.tmp, "signals/christmas-tree/index.html")
+        self.assertIn("no longer a Nascent signal", page)
+        self.assertIn("noindex", page)
+        self.assertIn('href="/signals/"', page)
+
+    def test_a_live_page_is_never_replaced(self):
+        self.assertIn("<polyline", read(self.tmp, "signals/world-models/index.html"))
+
+    def test_none_are_in_the_sitemap_and_odd_addresses_are_ignored(self):
+        sitemap = read(self.tmp, "sitemap.xml")
+        self.assertNotIn("/signals/world-model/", sitemap)
+        self.assertNotIn("christmas-tree", sitemap)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "site", "oops")))
 
 
 class FollowAndPrivacyPages(unittest.TestCase):

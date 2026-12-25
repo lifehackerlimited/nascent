@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- The link-preview image, site/assets/og.png. To remake it, from this folder:
+     swift ../product-hunt/compose/shot.swift "file://$PWD/og.html" ../../site/assets/og.png 1200 630 -->
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { background: radial-gradient(720px 420px at 15% 0%, #38407d 0%, transparent 100%), radial-gradient(560px 400px at 95% 5%, #1c5a4b 0%, transparent 100%), #0a0c11;
+         font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #e9ebf1; -webkit-font-smoothing: antialiased; }
+  .brand { position: absolute; left: 80px; top: 80px; display: flex; align-items: center; gap: 24px; font-size: 38px; font-weight: 700; letter-spacing: .01em; }
+  .brand svg { width: 72px; height: 72px; border-radius: 17px; display: block; }
+  h1 { position: absolute; left: 80px; top: 222px; margin: 0; font: 400 84px/95px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: -.01em; }
+  h1 em { color: #8b9dff; }
+  p { position: absolute; left: 80px; margin: 0; }
+  .what { top: 472px; font-size: 30px; line-height: 36px; color: #a0a7b5; }
+  .how { top: 530px; font: 22.5px/26px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .06em; color: #4fe3c1; }
+</style>
+<body>
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#8b9dff"/>
+      <stop offset="1" stop-color="#4fe3c1"/>
+    </linearGradient>
+    <radialGradient id="r" cx="32" cy="40" r="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4fe3c1" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#4fe3c1" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0d1017"/>
+  <circle cx="32" cy="40" r="22" fill="url(#r)"/>
+  <path d="M18 40a14 14 0 0 1 28 0" fill="none" stroke="url(#g)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M12 46h40" stroke="#e9ebf1" stroke-opacity=".85" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 14v6M17 20l3.5 4.5M47 20l-3.5 4.5" stroke="#4fe3c1" stroke-width="3.5" stroke-linecap="round"/>
+</svg><span>Nascent</span></div>
+  <h1>Catch it <em>before</em> it hits<br>the mainstream.</h1>
+  <p class="what">Emerging-tech research, news, code and launches from over 100 sources.</p>
+  <p class="how">FREE · OPEN SOURCE · NO ADS</p>
+</body>

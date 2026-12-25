@@ -31,7 +31,7 @@ def run_daily(now, subs=SUBS, env=None):
             mock.patch.object(digest, "load_site", return_value=(FEED, [])), \
             mock.patch.object(digest, "subscribers", return_value=subs) as stripe_list, \
             mock.patch.object(digest, "send", side_effect=lambda msgs: paid.extend(m["to"][0] for m in msgs)), \
-            mock.patch.object(digest.rising, "mode_weekly", side_effect=lambda *a, **k: weekly.append((a, k))):
+            mock.patch.object(digest.rising, "mode_weekly", side_effect=lambda *a, **k: weekly.append((a, k)) or {"followers": "send"}):
         digest.mode_daily()
     return paid, weekly, stripe_list
 
@@ -73,6 +73,43 @@ class MondayAndTheRestOfTheWeek(unittest.TestCase):
             digest.mode_weekly_check()
         self.assertEqual(calls[0][0][1], ["free1@example.com", "free2@example.com"])
         self.assertTrue(calls[0][1]["check"])
+
+
+class Failures(unittest.TestCase):
+    """A failed job is what makes heartbeat.yml try again, so a missed email must never look like success."""
+
+    def run_with(self, weekly=None, send=None):
+        with mock.patch.dict(os.environ, {"STRIPE_KEY": "rk_test", "ARCHIVE_KEY": ""}), mock.patch.object(digest, "NOW", MONDAY), \
+                mock.patch.object(digest, "load_site", return_value=(FEED, [])), \
+                mock.patch.object(digest, "subscribers", return_value=SUBS), \
+                mock.patch.object(digest, "send", side_effect=send), \
+                mock.patch.object(digest.rising, "mode_weekly", return_value={"followers": weekly or "send"}) as w:
+            try:
+                digest.mode_daily()
+                return None, w.call_count
+            except SystemExit as e:
+                return e.code, w.call_count
+
+    def test_an_unreadable_follower_list_fails_the_job(self):
+        self.assertIn("followers", self.run_with(weekly="failed")[0])
+        self.assertEqual(self.run_with(), (None, 1))
+
+    def test_a_failed_paid_digest_still_lets_the_weekly_email_go(self):
+        code, calls = self.run_with(send=RuntimeError("1 of 3 emails could not be sent"))
+        self.assertIn("1 of 3", code)
+        self.assertEqual(calls, 1)
+
+
+class Choices(unittest.TestCase):
+    def test_metadata_on_the_subscription_beats_the_checkout_answers(self):
+        price = {"metadata": {"nascent_plan": "pro"}}
+        subscription = {"id": "s1", "status": "active", "customer": {"email": "a@example.com"}, "items": {"data": [{"price": price}]},
+                        "metadata": {"keywords": "Robotics, lidar"}}
+        fields = [{"key": "keywords", "text": {"value": "quantum"}}, {"key": "frequency", "dropdown": {"value": "weekly"}}]
+        with mock.patch.object(digest, "stripe_list", side_effect=[[subscription], []]), \
+                mock.patch.object(digest, "stripe", return_value={"data": [{"custom_fields": fields}]}):
+            got = digest.subscribers()[0]
+        self.assertEqual((got["keywords"], got["frequency"]), (["robotics", "lidar"], "weekly"))
 
 
 class SenderDomain(unittest.TestCase):

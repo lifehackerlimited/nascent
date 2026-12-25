@@ -143,7 +143,7 @@
     {"id": "masto-infosec", "name": "Mastodon \u00b7 Infosec.Exchange trending", "type": "mastodon", "instance": "infosec.exchange", "require_topic": true, "topics": ["security"]},
     {"id": "masto-science", "name": "Mastodon \u00b7 mstdn.science trending", "type": "mastodon", "instance": "mstdn.science", "require_topic": true},
     {"id": "bsky-science", "name": "Bluesky \u00b7 Science", "type": "bluesky", "feed": "at://did:plc:jfhpnnst6flqway4eaeqzj2a/app.bsky.feed.generator/for-science", "require_topic": true, "min_likes": 10},
-    {"id": "bsky-tech", "name": "Bluesky \u00b7 Tech (Flipboard)", "type": "bluesky", "feed": "at://did:plc:cndfx4udwgvpjaakvxvh7wm5/app.bsky.feed.generator/flipboard-tech", "require_topic": true, "min_likes": 3},
+    {"id": "bsky-tech", "name": "Bluesky \u00b7 Tech (Flipboard)", "type": "bluesky", "feed": "at://did:plc:cndfx4udwgvpjaakvxvh7wm5/app.bsky.feed.generator/flipboard-tech", "require_topic": true, "min_likes": 15},
     {"id": "bsky-ml", "name": "Bluesky \u00b7 Machine Learning", "type": "bluesky", "feed": "at://did:plc:n4f3molnjibtpe3hbjsnjjil/app.bsky.feed.generator/aaafafihkhwz4", "topics": ["ai"], "min_likes": 5},
     {"id": "bsky-quantum", "name": "Bluesky \u00b7 Quantum", "type": "bluesky", "feed": "at://did:plc:nzfzcflbfnwmufzw32yactua/app.bsky.feed.generator/aaabbk3dwnxoy", "topics": ["quantum"], "min_likes": 3, "days": 21},
     {"id": "bsky-space", "name": "Bluesky \u00b7 SciGuy Space", "type": "bluesky", "feed": "at://did:plc:b5nzrt7sqrcma2vki5r7ychg/app.bsky.feed.generator/aaabevvzfqk2w", "topics": ["space"], "min_likes": 10},

@@ -5,3 +5,4 @@ digest-preview/
 site/signals/
 site/data/signals.json
 .claude/
+.cache/

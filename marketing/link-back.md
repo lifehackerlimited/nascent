@@ -49,8 +49,8 @@ Every signal below was live on the site and still listed the source when this wa
 | Signal | Source to tell | Signal page |
 |---|---|---|
 | Agent memory | arXiv 2612.25039, 2612.21580 and 2612.21492 (three separate groups); also the Show HN maker of github.com/A79-ai/ampup-memory | https://nascent.today/signals/agent-memory/ |
-| Agent harnesses | arXiv 2612.25069 (AnchorOpt) and 2612.02442 (Freehand); Hugging Face Papers 2612.25663 (NavRSI) | https://nascent.today/signals/agent-harnesses/ |
-| Decision models | arXiv 2612.19660 and 2612.17970; Hugging Face Papers 2612.26255 (JevAgent) | https://nascent.today/signals/decision-models/ |
+| Agent harnesses | arXiv 2612.25069 (AnchorOpt) and 2612.02442 (Freehand); Hugging Face Papers 2612.25663 (NavRSI) | https://nascent.today/signals/agent-harness/ |
+| Decision models | arXiv 2612.19660 and 2612.17970; Hugging Face Papers 2612.26255 (JevAgent) | https://nascent.today/signals/decision-model/ |
 | MCP server | arXiv 2612.16868 (malicious MCP server packages) | https://nascent.today/signals/mcp-server/ |
 | Agent security | arXiv 2612.25451 (ATTRACK); the DEV Community author of "3 months building an open-source AI agent security tool" | https://nascent.today/signals/agent-security/ |
 | Voice agents | arXiv 2612.12906 (Ermis Voice); Hugging Face Papers 2612.14829 (X-Live) | https://nascent.today/signals/voice-agents/ |

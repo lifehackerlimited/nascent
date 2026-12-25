@@ -41,6 +41,7 @@ from email.utils import parsedate_to_datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "site", "data")
+CANDIDATES = os.path.join(ROOT, ".cache", "candidates.json")
 SOURCES = os.path.join(ROOT, "scripts", "sources.json")
 CONFIG = json.load(open(os.path.join(ROOT, "config.json")))
 
@@ -715,25 +716,21 @@ def main():
 
     # State carried between runs lives on the published site (no repo write access needed).
     site_url = os.environ.get("SITE_URL") or CONFIG["site_url"]
-    prev_state = enrich.fetch_previous(site_url, "data/state.json", {})
-    prev_archive = enrich.fetch_previous(site_url, "data/archive.json", [])
+    prev_state = enrich.fetch_previous(site_url, "data/state.json", {}, required=True)
+    prev_archive = enrich.fetch_previous(site_url, "data/archive.json", [], required=True)
     ai_cache = prev_state.get("ai", {})
     for i in items:
         if i["id"] in ai_cache:
             i["ai"] = ai_cache[i["id"]]
-    archive = enrich.update_archive(prev_archive, items, days=30, cap=15000)
-    first_seen = enrich.update_first_seen(prev_state.get("first_seen", {}), archive)
-    signals = enrich.nascent_signals(archive, first_seen)
-    signal_hist = enrich.update_signal_history(enrich.fetch_previous(site_url, "data/signals.json", []), signals)
-    about = {h["slug"]: h.get("about") for h in signal_hist if h.get("about")}
-    for s in signals:
-        s["slug"] = enrich.slugify(s["term"])
-        if about.get(s["slug"]):
-            s["about"] = about[s["slug"]]
-    in_signal = {x["id"]: s["term"] for s in signals for x in s["items"]}
-    for i in items:
-        if i["id"] in in_signal:
-            i["signal"] = in_signal[i["id"]]
+    archive = enrich.update_archive(prev_archive, items, days=30, cap=30000)
+    prev_hist = enrich.fetch_previous(site_url, "data/signals.json", [], required=True)
+    retired = enrich.seed_retired(enrich.fetch_previous(site_url, "data/retired.json", {},
+                                                          required="verdicts" in prev_state))  # both arrived in the same release
+    verdicts = enrich.prune_verdicts(prev_state.get("verdicts", {}), prev_hist)
+    first_seen = enrich.update_first_seen(prev_state.get("first_seen", {}), archive, prev_hist)
+    candidates = enrich.nascent_signals(archive, first_seen, limit=40, rejected=enrich.rejected_keys(verdicts))
+    signals, signal_hist = enrich.publish_signals(candidates, prev_hist, retired, verdicts)
+    enrich.tag_items(items, signals)
 
     feed = {
         "version": 3,
@@ -752,6 +749,7 @@ def main():
         "ai": {a["id"]: a["ai"] for a in archive if a.get("ai")},
         "brief": prev_state.get("brief"),
         "social": prev_state.get("social", {}),
+        "verdicts": verdicts,
     }
     os.makedirs(OUT_DIR, exist_ok=True)
     dump = lambda name, obj: json.dump(obj, open(os.path.join(OUT_DIR, name), "w"), ensure_ascii=False, separators=(",", ":"))
@@ -759,10 +757,16 @@ def main():
     dump("archive.json", archive)
     dump("state.json", state)
     dump("signals.json", signal_hist)
+    dump("retired.json", retired)
+    os.makedirs(os.path.dirname(CANDIDATES), exist_ok=True)  # for the AI check in summarize.py; not published
+    with open(CANDIDATES, "w") as f:
+        json.dump(candidates, f, ensure_ascii=False)
     with open(os.path.join(OUT_DIR, "latest.md"), "w") as f:
         f.write(digest(feed))
 
-    # Private 180-day archive for Team plans, at an unguessable path derived from a secret.
+    # Private archive for Team plans, at an unguessable path derived from a secret. The cap is what limits it: at about
+    # 840 stories a day, 60,000 is some 10 weeks, which is what the pricing page promises. GitHub refuses files over
+    # 100 MB, so a longer one would have to be split up.
     key = os.environ.get("ARCHIVE_KEY")
     if key:
         path = enrich.private_archive_path(key)
@@ -772,7 +776,7 @@ def main():
         json.dump(full, open(os.path.join(ROOT, "site", path), "w"), ensure_ascii=False, separators=(",", ":"))
         print(f"Private archive: {len(full)} items", file=sys.stderr)
     print(f"Merged {before} items into {len(items)} stories; dropped {dropped_lang} non-English; "
-          f"{len(signals)} signals; archive {len(archive)}.", file=sys.stderr)
+          f"{len(signals)} signals of {len(candidates)} candidates; archive {len(archive)}.", file=sys.stderr)
     ok = sum(s["ok"] for s in status)
     print(f"\nWrote {len(items)} items from {ok}/{len(status)} sources.", file=sys.stderr)
 
