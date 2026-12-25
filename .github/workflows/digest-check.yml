@@ -1,0 +1,36 @@
+name: Check the morning emails went
+
+# Fails when the day's "Email digests: daily" run hasn't succeeded, which makes GitHub email the repository's owner.
+# It has to be a scheduled workflow: the email job itself is started by heartbeat.yml, so GitHub counts a bot as its
+# owner and tells nobody when it fails. This also notices when the heartbeat has stopped. It sends nothing itself.
+# If it fails: open the Email digests runs to see why, then Run workflow → "daily" (nobody is emailed twice).
+
+on:
+  schedule:
+    - cron: "17 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Look for today's run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GitHub can start this hours late. Before 11:00 UTC it is yesterday's check, arriving after midnight.
+          day=$(date -u +%F)
+          if [ "$(date -u +%-H)" -lt 11 ]; then day=$(date -u -d yesterday +%F); fi
+          sent=$(gh run list -R "$GITHUB_REPOSITORY" --workflow digest.yml --created "$day" --limit 50 \
+                   --json event,displayTitle,conclusion \
+                   --jq '[.[] | select((.event == "schedule" or .displayTitle == "Email digests: daily") and .conclusion == "success")] | length')
+          if [ "$sent" -eq 0 ]; then
+            echo "::error::The morning emails for $day have not gone out."
+            exit 1
+          fi
+          echo "The morning emails for $day went out."

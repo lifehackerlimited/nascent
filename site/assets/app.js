@@ -151,6 +151,21 @@ function forYou(i) {
   const age = (Date.now() - Date.parse(i.published)) / 8.64e7;
   return (s + (i.heat || 0) / 50 + (i.coverage || 1) * 0.3) * Math.pow(0.5, age / 3);
 }
+// Engagement percentile plus wider coverage, gently decayed by age (half-life ~2 days). Orders the Top view and
+// picks the top story.
+function topRank(i) {
+  return ((i.heat ?? 15) + 20 * ((i.coverage || 1) - 1)) * Math.pow(0.5, (Date.now() - Date.parse(i.published)) / 1.728e8);
+}
+// Forum housekeeping and greetings: popular, but never the top story in emerging tech.
+const NOT_TOP = /^(ask|tell) hn\b|\bhiring\b|\b(happy|merry) (holidays?|christmas|xmas|new year|thanksgiving)\b|\bseason[’']?s greetings\b/i;
+// The best on-topic story of the last ~36 hours, or -1. One with a "why it matters" line if there is one.
+function topStory(items) {
+  const fresh = Date.now() - 1.3e8;
+  const ok = (i) => Date.parse(i.published) >= fresh && (i.topics || []).length > 0 && !NOT_TOP.test(i.title);
+  const best = (test) => items.reduce((b, i, n) => (test(i) && (b < 0 || topRank(i) > topRank(items[b])) ? n : b), -1);
+  const explained = best((i) => ok(i) && !!i.ai);
+  return explained >= 0 ? explained : best(ok);
+}
 function filtered() {
   const out = pool().filter((i) => matches(i));
   if (state.kind === "foryou") {
@@ -159,9 +174,7 @@ function filtered() {
     return scored.map(([, i]) => i);
   }
   if (state.sort === "top") {
-    // engagement percentile, gently decayed by age (half-life ~2 days)
-    const rank = (i) => ((i.heat ?? 15) + 20 * ((i.coverage || 1) - 1)) * Math.pow(0.5, (Date.now() - Date.parse(i.published)) / 1.728e8);
-    out.sort((a, b) => rank(b) - rank(a));
+    out.sort((a, b) => topRank(b) - topRank(a));
   } else {
     out.sort((a, b) => (a.published < b.published ? 1 : -1));
   }
@@ -297,10 +310,9 @@ function card(i, featured) {
     badges.append(b);
   }
   if (i.signal) {
-    const b = el("button", "badge badge-signal", "Signal");
-    b.type = "button";
-    b.title = `Part of the rising signal “${i.signal}”. Click to see related stories`;
-    b.addEventListener("click", () => searchFor(i.signal));
+    const b = signalLink((feed.signals || []).find((s) => s.term === i.signal) || { term: i.signal }, "badge badge-signal");
+    b.textContent = "Signal";
+    b.title = `Part of the rising signal “${i.signal}”`;
     badges.append(b);
   }
   if (i.paywall) {
@@ -374,18 +386,10 @@ function render() {
   const list = $("#list");
   list.replaceChildren();
   focusIdx = -1;
-  const canFeature = !state.q && state.kind !== "saved" && items.length > 3;
-  if (canFeature) {
-    // Feature the most-engaged story from the last ~36h, not merely the newest.
-    const fresh = Date.now() - 1.3e8;
-    let best = -1;
-    items.forEach((i, n) => {
-      if (Date.parse(i.published) >= fresh && (i.heat ?? 0) > (items[best]?.heat ?? 0)) best = n;
-    });
-    if (best > 0) items.unshift(items.splice(best, 1)[0]);
-  }
+  const top = !state.q && state.kind !== "saved" && items.length > 3 ? topStory(items) : -1;
+  if (top > 0) items.unshift(items.splice(top, 1)[0]);
   const shown = items.slice(0, state.limit);
-  shown.forEach((i, n) => list.append(card(i, canFeature && n === 0)));
+  shown.forEach((i, n) => list.append(card(i, top >= 0 && n === 0)));
   const kindLabel = state.kind === "all" ? "stories" : KINDS[state.kind].label.toLowerCase();
   const unseen = items.filter(isNew).length;
   $("#count").textContent = items.length
@@ -431,6 +435,8 @@ function render() {
     $("#empty").querySelector(".empty-title").textContent = "Your For you view is empty";
     $("#empty").querySelector("p:not(.empty-title)").textContent =
       "Follow a topic (pick one, then press Follow) or open and save a few stories. It learns in your browser only.";
+  } else if (state.kind === "saved" && !Object.keys(saved).length) {
+    $("#empty").querySelector("p:not(.empty-title)").textContent = "Press Save on any story to keep it here. Saved stories stay in this browser only.";
   } else {
     $("#empty").querySelector("p:not(.empty-title)").textContent =
       "Try another topic, clear your search, or check back after the next refresh.";
@@ -468,6 +474,31 @@ function niceTerm(t) {
     : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 
+// A link to a signal's own page. Searching the feed is only the fallback: a signal's stories are up to three weeks
+// old and the feed holds the last few days, so a search often came back empty.
+function signalLink(s, cls) {
+  if (s.slug && /^[a-z0-9-]+$/.test(s.slug)) {
+    const a = el("a", cls);
+    a.href = `signals/${s.slug}/`;
+    return a;
+  }
+  const b = el("button", cls);
+  b.type = "button";
+  b.addEventListener("click", () => searchFor(s.term));
+  return b;
+}
+
+// On one-column screens the signals come before the feed. The panel is moved, not just drawn there, so keyboard and
+// screen-reader order match what's on screen.
+function placeSignals(narrow) {
+  const panel = $(".panel-signals");
+  if (narrow) $("#feed").before(panel);
+  else $(".rail-right").prepend(panel);
+}
+const oneColumn = matchMedia("(max-width: 820px)");
+oneColumn.addEventListener("change", (e) => placeSignals(e.matches));
+placeSignals(oneColumn.matches);
+
 function renderSignals() {
   const ol = $("#signals");
   ol.replaceChildren();
@@ -478,8 +509,7 @@ function renderSignals() {
   }
   for (const s of sigs.slice(0, 8)) {
     const li = el("li");
-    const b = el("button", "signal");
-    b.type = "button";
+    const b = signalLink(s, "signal");
     b.title = `${s.mentions} mentions across ${s.sources} source groups${s.mainstream ? " (some mainstream coverage)" : ""}`;
     const top = el("span", "signal-top");
     top.append(el("span", "signal-term", niceTerm(s.term)), el("span", "signal-score", String(s.score)));
@@ -489,14 +519,7 @@ function renderSignals() {
       stages.append(d);
     }
     b.append(top, stages);
-    b.addEventListener("click", () => searchFor(s.term));
     li.append(b);
-    if (s.slug && /^[a-z0-9-]+$/.test(s.slug)) {
-      const a = el("a", "signal-more", "Signal page");
-      a.href = `signals/${s.slug}/`;
-      a.setAttribute("aria-label", `${s.term}: signal page`);
-      li.append(a);
-    }
     ol.append(li);
   }
   // Follow by email (only when the follow endpoint is configured; see scripts/build.py follow_endpoint()).

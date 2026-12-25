@@ -43,11 +43,14 @@ Optional env:
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -58,6 +61,7 @@ SITE = (os.environ.get("SITE_URL") or CFG["site_url"]).rstrip("/")
 NAME = CFG["site_name"]
 E = html.escape
 ENV = lambda k: (os.environ.get(k) or "").strip()
+PACE = 0.6  # seconds between emails: Resend allows two requests a second
 PREVIEW_DIR = os.path.join(ROOT, "digest-preview")
 EMAIL_RE = re.compile(r"[^@\s<>\"',;]+@[^@\s<>\"',;]+\.[^@\s<>\"',;]+")
 SLUG_RE = re.compile(r"[a-z0-9-]{1,60}")
@@ -115,7 +119,7 @@ def week_signals(history: list, today: date) -> list[dict]:
         baseline = before[-1] if before else None
         ever_before = any(d < start for d, _ in pts)
         out.append({
-            "slug": slug, "term": h["term"], "score": latest, "peak": max(week),
+            "slug": slug, "aliases": h.get("aliases") or [], "term": h["term"], "score": latest, "peak": max(week),
             "change": None if baseline is None else latest - baseline,
             "lift": latest - (baseline or 0),
             "new": baseline is None and not ever_before, "back": baseline is None and ever_before,
@@ -132,7 +136,8 @@ def risers(signals: list[dict]) -> list[dict]:
 
 
 def follows(sig: dict, topics: list) -> bool:
-    return f"signal:{sig['slug']}" in topics or any(f"topic:{t}" in topics for t in sig["topics"])
+    slugs = [sig["slug"], *sig.get("aliases", [])]  # people may have followed it at an older address
+    return any(f"signal:{s}" in topics for s in slugs) or any(f"topic:{t}" in topics for t in sig["topics"])
 
 
 def select(signals: list[dict], topics: list) -> tuple[list[dict], list[dict]]:
@@ -355,21 +360,68 @@ def load_history() -> list:
     return get_json(f"{SITE}/data/signals.json")
 
 
+def send_one(message: dict, key: str, sender: str, idempotency_key: str, post=get_json) -> bool:
+    """Send one email through Resend. False when this key's email has already gone.
+    Resend remembers the key for 24 hours: it replays an identical email and answers 409 to a changed one. The feed
+    changes between runs, so 409 is what a second run on the same day normally gets."""
+    data = json.dumps([{"from": sender, **message}]).encode()
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Idempotency-Key": idempotency_key}
+    for attempt in (1, 2):
+        try:
+            post("https://api.resend.com/emails/batch", headers, data)
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt == 1:
+                time.sleep(4 * PACE)
+                continue
+            if e.code == 409 and b"concurrent" not in (e.read() or b""):
+                return False
+            raise
+    return False
+
+
+def deliver(messages: list[dict], key: str, sender: str, prefix: str, post=get_json) -> int:
+    """Send each email under its own key (`prefix` + a hash of the address), so a second run on the same day reaches
+    only the people the first one missed, whoever has joined or left in between. Returns how many this call sent.
+    A message's "ref" (the subscription it belongs to) tells apart two emails to one address; it isn't sent.
+
+    One bad address doesn't stop the rest. Raises at the end if any could still go through on another try, so the job
+    fails and heartbeat.yml runs it again. Addresses never go into the log or an error."""
+    sent = already = refused = failed = 0
+    for n, m in enumerate(messages):
+        if n:
+            time.sleep(PACE)
+        ident = hashlib.sha256(f"{m['to'][0].lower()}#{m.get('ref', '')}".encode()).hexdigest()[:32]
+        m = {k: v for k, v in m.items() if k != "ref"}
+        try:
+            if send_one(m, key, sender, f"{prefix}/{ident}", post):
+                sent += 1
+            else:
+                already += 1
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise RuntimeError(f"Resend refused the key or sender ({e.code}); {sent} sent") from None
+            if e.code in (400, 422):
+                refused += 1
+            else:
+                failed += 1
+        except (OSError, ValueError):
+            failed += 1
+    if already or refused or failed:
+        print(f"{prefix}: {sent} sent, {already} already sent, {refused} refused as invalid, {failed} failed.", file=sys.stderr)
+    if failed or (refused and refused == len(messages)):
+        raise RuntimeError(f"{failed + refused} of {len(messages)} emails could not be sent")
+    return sent
+
+
 def send(messages: list[dict], today: date, post=get_json) -> int:
-    """Send through Resend in batches of 100. Returns how many were sent (0 when the key or sender is missing).
-    The idempotency key (year, week, batch) means running the job twice on the day can't deliver the same batch
-    twice: Resend replays an identical batch and refuses a changed one."""
+    """Send the weekly email. Returns how many were sent (0 when the key or sender is missing)."""
     key, sender = ENV("RESEND_API_KEY"), ENV("DIGEST_FROM")
     if not (key and sender):
         print("weekly: RESEND_API_KEY or DIGEST_FROM is missing. Nothing sent.", file=sys.stderr)
         return 0
     year, week, _ = today.isocalendar()
-    for n in range(0, len(messages), 100):
-        batch = [{"from": sender, **m} for m in messages[n:n + 100]]
-        post("https://api.resend.com/emails/batch",
-             {"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-              "Idempotency-Key": f"nascent-weekly/{year}-W{week:02d}/{n // 100}"}, json.dumps(batch).encode())
-    return len(messages)
+    return deliver(messages, key, sender, f"nascent-weekly/{year}-W{week:02d}", post)
 
 
 # ------------------------------------------------------------------ modes

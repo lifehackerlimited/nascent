@@ -11,6 +11,8 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import rising  # noqa: E402
 
+rising.PACE = 0  # no waiting between fake emails
+
 TODAY = date(2027, 1, 8)  # the week is 2-8 January
 
 
@@ -373,17 +375,19 @@ class WeeklyJob(unittest.TestCase):
             result, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send", missing: ""})
             self.assertEqual((sent, result["sent"]), ([], 0), missing)
 
-    def test_batches_of_100_with_a_weekly_idempotency_key(self):
-        people = [follower(f"p{n:03d}@example.com", "all") for n in range(230)]
-        result, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send"}, people, digest=[])
-        self.assertEqual(result["sent"], 230)
-        self.assertEqual([len(json.loads(call[2])) for call in sent], [100, 100, 30])
-        self.assertEqual([call[1]["Idempotency-Key"] for call in sent],
-                         ["nascent-weekly/2027-W01/0", "nascent-weekly/2027-W01/1", "nascent-weekly/2027-W01/2"])
-        first = json.loads(sent[0][2])[0]
-        self.assertEqual(first["from"], "Nascent <s@example.com>")
-        self.assertEqual(first["to"], ["p000@example.com"])
-        self.assertTrue(all(call[0] == "https://api.resend.com/emails/batch" for call in sent))
+    def test_one_request_per_person_with_a_weekly_key_that_follows_the_address(self):
+        people = [follower(f"p{n:03d}@example.com", "all") for n in range(5)]
+        env = {**self.ON, "WEEKLY_FOLLOWERS": "send"}
+        result, _, sent, _ = self.run_job(env, people, digest=[])
+        self.assertEqual(result["sent"], 5)
+        keys = {json.loads(call[2])[0]["to"][0]: call[1]["Idempotency-Key"] for call in sent}
+        self.assertEqual(len(set(keys.values())), 5)
+        self.assertTrue(all(k.startswith("nascent-weekly/2027-W01/") and "@" not in k and len(k) <= 256 for k in keys.values()))
+        self.assertEqual(json.loads(sent[0][2])[0]["from"], "Nascent <s@example.com>")
+        # Someone who sorts first joins between two runs: nobody else's key changes.
+        _, _, sent, _ = self.run_job(env, [follower("a@example.com", "all"), *people], digest=[])
+        again = {json.loads(call[2])[0]["to"][0]: call[1]["Idempotency-Key"] for call in sent}
+        self.assertEqual({k: v for k, v in again.items() if k in keys}, keys)
 
     def test_nobody_on_either_list_sends_nothing(self):
         result, _, sent, _ = self.run_job({**self.ON, "WEEKLY_FOLLOWERS": "send"}, [], digest=[])
@@ -397,7 +401,60 @@ class WeeklyJob(unittest.TestCase):
         self.assertNotIn("@", err.getvalue())
         self.assertIn("3 free digest subscriber(s), 2 confirmed follower(s), 1 on both lists: 4 people, 4 email(s) built", err.getvalue())
 
-    def test_there_is_one_schedule_and_no_friday_workflow(self):
+    def deliver(self, codes, people=("a@example.com", "b@example.com"), body=b""):
+        """Send to `people`, Resend answering each request with the next of `codes` (200 = accepted)."""
+        import io
+        import urllib.error
+        codes, tried = iter(codes), []
+
+        def post(url, headers, data):
+            tried.append(json.loads(data)[0]["to"][0])
+            code = next(codes)
+            if code != 200:
+                raise urllib.error.HTTPError(url, code, "no", {}, io.BytesIO(body))
+        msgs = [{"to": [p], "subject": "s", "html": "h"} for p in people]
+        with mock.patch.object(sys, "stderr", io.StringIO()) as err:
+            try:
+                return rising.deliver(msgs, "k", "f", "t", post), tried, err.getvalue()
+            except RuntimeError as e:
+                return e, tried, err.getvalue() + str(e)
+
+    def test_someone_already_emailed_today_is_skipped_not_an_error(self):
+        self.assertEqual(self.deliver([409, 200])[0], 1)
+        self.assertEqual(self.deliver([409, 409])[0], 0)
+        self.assertIsInstance(self.deliver([409, 200], body=b'{"name":"concurrent_idempotent_requests"}')[0], RuntimeError)
+
+    def test_one_failure_does_not_stop_the_others_but_fails_the_job(self):
+        got, tried, log = self.deliver([500, 200])
+        self.assertIsInstance(got, RuntimeError)
+        self.assertEqual(len(tried), 2)
+        self.assertNotIn("@", log)
+
+    def test_an_address_resend_refuses_does_not_fail_the_job(self):
+        self.assertEqual(self.deliver([422, 200])[0], 1)
+        self.assertEqual(self.deliver([400, 200])[0], 1)
+        self.assertIsInstance(self.deliver([422, 422])[0], RuntimeError)
+
+    def test_a_rate_limit_is_waited_out_and_a_bad_key_stops_at_once(self):
+        self.assertEqual(self.deliver([429, 200, 200])[0], 2)
+        self.assertEqual(len(self.deliver([401, 200])[1]), 1)
+
+    def test_two_subscriptions_at_one_address_both_arrive(self):
+        keys = []
+        rising.deliver([{"to": ["a@example.com"], "ref": "s1"}, {"to": ["A@example.com"], "ref": "s2"}], "k", "f", "t",
+                       lambda u, h, d: keys.append(h["Idempotency-Key"]) or self.assertNotIn(b"ref", d))
+        self.assertEqual(len(set(keys)), 2)
+        first = list(keys)
+        rising.deliver([{"to": ["a@example.com"], "ref": "s2"}], "k", "f", "t", lambda u, h, d: keys.append(h["Idempotency-Key"]))
+        self.assertEqual(keys[-1], first[1])  # the key follows the subscription, not its place in the list
+
+    def test_an_old_address_still_matches_what_someone_followed(self):
+        sig = {"slug": "agent-harness", "aliases": ["agent-harnesses"], "topics": []}
+        self.assertTrue(rising.follows(sig, ["signal:agent-harnesses"]))
+        self.assertTrue(rising.follows(sig, ["signal:agent-harness"]))
+        self.assertFalse(rising.follows(sig, ["signal:other"]))
+
+    def test_only_the_heartbeat_starts_the_email_job(self):
         flows = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows")
         self.assertFalse(os.path.exists(os.path.join(flows, "rising.yml")))
         crons = []
@@ -406,7 +463,15 @@ class WeeklyJob(unittest.TestCase):
                 text = f.read()
             if "rising.py" in text or "digest.py daily" in text or 'digest.py "$JOB"' in text:
                 crons += [line.split("cron:")[1].split("#")[0].strip() for line in text.splitlines() if "cron:" in line]
-        self.assertEqual(crons, ['"7 7 * * *"'])  # the daily digest job; it sends the weekly email on Mondays
+        self.assertEqual(crons, [])
+        with open(os.path.join(flows, "heartbeat.yml")) as f:
+            beat = f.read()
+        with open(os.path.join(flows, "digest.yml")) as f:
+            job = f.read()
+        self.assertEqual(beat.count("gh workflow run digest.yml"), 1)
+        self.assertIn("job=daily", beat)
+        self.assertIn('run-name: "Email digests: ${{ inputs.job }}"', job)  # what the heartbeat looks for
+        self.assertIn('"Email digests: daily"', beat)
 
 
 class Preview(unittest.TestCase):

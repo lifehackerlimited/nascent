@@ -1,6 +1,6 @@
 # Nascent
 
-**Technology, at the moment it's born.** Catch it before it hits the mainstream at [nascent.today](https://nascent.today). A free, open-source media outlet for the frontier: the latest **research, news, analysis, open-source solutions, launches, learning material and community discussion** on emerging technology, collected from ~140 public sources every few hours and presented in one calm, fast feed.
+**Technology, at the moment it's born.** Catch it before it hits the mainstream at [nascent.today](https://nascent.today). A free, open-source media outlet for the frontier: the latest **research, news, analysis, open-source solutions, launches, learning material and community discussion** on emerging technology, collected from over 100 public sources every few hours and presented in one calm, fast feed.
 
 Built on **MCT (Media Collection Tool)**. No server, no database and no ads. Google Analytics (via Tag Manager) loads only after a visitor accepts the cookie banner. It runs entirely on **GitHub Actions + GitHub Pages**, for free.
 
@@ -40,7 +40,7 @@ Secrets go in **Settings → Secrets and variables → Actions → Secrets**. Th
 | `ANTHROPIC_API_KEY` | AI "why it matters" lines and the daily brief (`scripts/summarize.py`, Claude Opus 5.5 by default; set the variable `NASCENT_AI_MODEL` to change model) |
 | `STRIPE_KEY` | Email digests and Team API feeds. Use a Stripe **restricted key** with *read* access to Customers, Subscriptions, Checkout Sessions and Prices only |
 | `RESEND_API_KEY` + variable `DIGEST_FROM` | Sending digests (e.g. `Nascent <signals@nascent.today>`; the domain `nascent.today` must be verified in Resend) |
-| `ARCHIVE_KEY` | The private 180-day archive for Team plans. Any long random string: `openssl rand -hex 32 \| gh secret set ARCHIVE_KEY` |
+| `ARCHIVE_KEY` | The private archive (about 10 weeks) for Team plans. Any long random string: `openssl rand -hex 32 \| gh secret set ARCHIVE_KEY` |
 | `OPENALEX_API_KEY` | Reliable scholarly search (anonymous OpenAlex search is often throttled) |
 | `PRODUCTHUNT_TOKEN` | Product Hunt votes and topics (otherwise the public RSS feed) |
 | `FOLLOW_EXPORT_KEY` + variable `WEEKLY_FOLLOWERS` | Adds people who follow a topic to the free weekly email (see [Follow a topic by email](#follow-a-topic-by-email)). Off until `WEEKLY_FOLLOWERS` is `dry-run` or `send` |
@@ -54,9 +54,9 @@ Public settings (name, site address, company details, prices, Stripe payment lin
 ## How it fits together
 
 ```
-collect.py   fetch ~140 sources → language filter, paywall badges, merge duplicates,
-             archive (30 days public, 180 days private for Team), Nascent signals
-summarize.py optional Claude "why it matters" + daily brief (cached; each story summarised once)
+collect.py   fetch over 100 sources → language filter, paywall badges, merge duplicates,
+             archive (30 days public, about 10 weeks private for Team), Nascent signals
+summarize.py optional Claude check of new signals, "why it matters" lines + daily brief (cached; asked once each)
 digest.py    team-api: private Team feeds · daily: paid email digests (subscribers read from Stripe),
              and on Mondays it calls rising.py
 rising.py    the one free weekly email: what rose this week + top stories, for free digest subscribers
@@ -73,7 +73,7 @@ State between runs (archive, AI summaries, first-seen dates) is read back from t
 
 1. Create a new **public** GitHub repository (e.g. `nascent`) and push this folder to `main`.
 2. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. **Actions** tab → *Collect & publish* → **Run workflow**.
+3. **Actions** tab → *Collect & publish* → **Run workflow**, with **first run** ticked this once. (Every other run needs the history on the live site and stops if it can't read it.)
 4. Your portal is live at `https://<your-username>.github.io/nascent/` and refreshes itself every hour or so.
 
 Optional: add a custom domain in Settings → Pages (GitHub provides free HTTPS).
@@ -135,15 +135,16 @@ MIT. Nascent is built on MCT (Media Collection Tool). Articles remain the proper
 
 ## Signal pages and social posts
 
-Every term that becomes a Nascent signal gets a permanent page at `/signals/<slug>/` (listed at `/signals/` and in the sitemap). The history is kept in `data/signals.json` for 180 days, and Claude writes a one-sentence explainer for each new signal.
+Every term that becomes a Nascent signal gets a permanent page at `/signals/<slug>/` (listed at `/signals/` and in the sitemap). The history is kept in `data/signals.json` for 180 days, an address that has been published always keeps working (it redirects, or says the term is no longer a signal: `aliases` in `data/signals.json`, and `data/retired.json`), and Claude writes a one-sentence explainer for each new signal.
 
 **What counts as a signal** (`scripts/enrich.py`). A term from a headline becomes a signal only when it:
 
 - reads as the name of one thing. Pairs built on verbs and filler ("look like", "model built"), headline formats ("deep dive"), people, organisations and places ("air force", "san francisco"), household names and long-standing fields ("machine learning", "public health") are never candidates;
 - appears in at least three different stories from three source families, in at least two of the three kinds of source: research, code and discussion. News coverage doesn't count towards that, the same headline from several feeds counts once, and TechCrunch counts as news;
-- is not already mostly a news story, and is rising rather than always around.
+- is not already mostly a news story, and is rising rather than always around: its share of mentions from the last 7 days is at least 1.3 times the share for all stories;
+- passes the AI check. Claude is shown the headlines and asked whether the term names something specific and new (`scripts/summarize.py`). Each term is asked about once, and the answers are kept in `data/state.json` under `verdicts`. While the API is down only terms already approved are shown; with no API key the check is skipped.
 
-For anything that still gets through, add the exact term to [`scripts/signal_stoplist.txt`](scripts/signal_stoplist.txt). It is skipped from the next publish and its signal page is removed. The tests in `tests/test_signals.py` hold the real junk terms that prompted these rules.
+For anything that still gets through, add the exact term to [`scripts/signal_stoplist.txt`](scripts/signal_stoplist.txt). It is skipped from the next publish, and its signal page is replaced by a short note. If the AI check turns down a good one, add it to [`scripts/signal_allowlist.txt`](scripts/signal_allowlist.txt) and its page comes back with its history. The tests in `tests/test_signals.py` hold the real junk terms that prompted these rules.
 
 `scripts/social.py` posts once a day (first refresh after 12:00 UTC, change with the `SOCIAL_POST_HOUR` variable) to whichever of Bluesky, Mastodon and Threads has secrets set. It posts one thing a day, the first of these that applies:
 
@@ -179,6 +180,8 @@ Uses Meta's official Threads API. The app stays in development mode, which is fi
 
 GitHub's scheduler skips most `schedule` runs on this repository, so `.github/workflows/heartbeat.yml` drives the refresh: each heartbeat starts *Collect & publish*, waits about an hour, then starts the next heartbeat. Only one heartbeat runs at a time; a backup cron restarts the loop every 6 hours if it ever stops. To pause refreshes, disable the *Refresh heartbeat* workflow in the Actions tab.
 
+The heartbeat also starts the morning emails (*Email digests*, job `daily`) in the first hour after 07:00 UTC, and tries again the next two hours if that fails. **While the heartbeat is off no emails go out**, unless you run *Email digests* → `daily` by hand. *Check the morning emails went* looks each day at about 11:00 UTC and fails if they didn't, so GitHub emails you.
+
 ## Follow a topic by email
 
 Readers need no account, so this is the way to hear from them again: a one-field form, "Email me when *X* signals rise", on every signal page, topic page and the signals index, and a sign-up box in the homepage hero ("Get the week's rising signals by email"). With no `follow.endpoint` in `config.json` it is off: no form appears and nothing about the site changes.
@@ -188,7 +191,7 @@ How it works:
 - **Double opt-in.** The form sends the address to a small endpoint ([`worker/`](worker/), a Cloudflare Worker with a D1 database, both on Cloudflare's free plan). It emails a confirmation link through Resend. Nobody is on the list until they click it; addresses that never confirm are deleted after 7 days.
 - **One-click unsubscribe** in every email (link and `List-Unsubscribe` header). Unsubscribing deletes the row.
 - **Stored:** email, followed topics, timestamps, and the confirm and unsubscribe tokens. Nothing else ([`worker/schema.sql`](worker/schema.sql)).
-- **One weekly email, on Mondays.** There are two free lists: free weekly digest subscribers (the Stripe list) and followers (this list). [`scripts/rising.py`](scripts/rising.py) builds one email for both and merges the lists by address, so nobody gets two. It has what the reader follows first, then what rose this week (from `data/signals.json`, each linking to its signal page), then the week's top stories, and one line about the paid plans. It is sent by the daily digest job ([`.github/workflows/digest.yml`](.github/workflows/digest.yml)) on Mondays. There is no other schedule.
+- **One weekly email, on Mondays.** There are two free lists: free weekly digest subscribers (the Stripe list) and followers (this list). [`scripts/rising.py`](scripts/rising.py) builds one email for both and merges the lists by address, so nobody gets two. It has what the reader follows first, then what rose this week (from `data/signals.json`, each linking to its signal page), then the week's top stories, and one line about the paid plans. It is sent by the daily digest job ([`.github/workflows/digest.yml`](.github/workflows/digest.yml)) on Mondays, which the heartbeat starts (see above).
 - **The right way out for each list.** A digest subscriber's email links to the Stripe billing portal. A follower's has the one-click unsubscribe. Someone on both lists gets both links and is told to use both; the one-click link alone stops the followed topics but not the free digest, because Stripe holds that subscription.
 
 The switch is the repository variable `WEEKLY_FOLLOWERS`:
@@ -205,7 +208,7 @@ Preview the weekly email locally (made-up readers on each list, sends nothing, n
 python3 scripts/rising.py preview    # writes digest-preview/weekly-*.html; open them in a browser
 ```
 
-Check the real lists without sending: **Actions → Email digests → Run workflow → `weekly-check`**. It builds the email for every free digest subscriber and confirmed follower, prints the counts (never the addresses) and sends nothing. The other choice, `daily`, is the scheduled job itself and does send.
+Check the real lists without sending: **Actions → Email digests → Run workflow → `weekly-check`**. It builds the email for every free digest subscriber and confirmed follower, prints the counts (never the addresses) and sends nothing. The other choice, `daily`, is the real morning job and does send.
 
 Tests (standard library and Node only, nothing to install):
 

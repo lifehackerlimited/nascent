@@ -39,7 +39,7 @@ Order suggestion: start with the Kent ones (1, 2, 5, 13). "We're a Kent company"
 
 Hello,
 
-I'm writing from a fellow Kent organisation. I run Nascent (nascent.today), which tracks emerging technology across 120+ public sources (arXiv, bioRxiv, journals, university newsrooms, GitHub, Hugging Face and more) and flags "signals": ideas moving from papers into code before they become news.
+I'm writing from a fellow Kent organisation. I run Nascent (nascent.today), which tracks emerging technology across 100+ public sources (arXiv, bioRxiv, journals, university newsrooms, GitHub, Hugging Face and more) and flags "signals": ideas moving from papers into code before they become news.
 
 As your team handles industry partnerships and research collaboration, I thought it could be useful for spotting where fields are heading, both for your own work and for the researchers you support.
 
@@ -61,11 +61,11 @@ https://nascent.today/pricing/?utm_source=email&utm_campaign=uni#institutions
 
 Hello,
 
-I'm a Kent-based founder, and I've built Nascent (nascent.today): a free feed that tracks emerging technology across 120+ public sources and highlights ideas spreading through research and code before mainstream coverage.
+I'm a Kent-based founder, and I've built Nascent (nascent.today): a free feed that tracks emerging technology across 100+ public sources and highlights ideas spreading through research and code before mainstream coverage.
 
 Your Business Services team helps organisations grow with the university's expertise, so I wondered whether a daily, filtered view of what's emerging in your strongest fields would help your team and researchers spot new partnership opportunities.
 
-I'm offering a free 3-month pilot of our Team plan to a small group of founding institutions: up to 5 people, each with digests on their own keywords, plus a private data feed. It costs nothing, and all I ask is a short feedback call.
+I'm offering a free 3-month pilot of our Team plan to a small group of founding institutions: up to 5 people, with daily digests on one shared set of keywords, plus a private data feed. It costs nothing, and all I ask is a short feedback call.
 
 Would it be worth a quick chat?
 
@@ -85,7 +85,7 @@ Hello,
 
 Your team sees more early-stage research than almost anyone, so I'd value your view on something I've built.
 
-Nascent (nascent.today) watches 120+ public sources (preprints, journals, GitHub, Hugging Face, lab blogs and developer communities) and flags terms spreading across research and code before the press picks them up. Each signal gets its own page, e.g. https://nascent.today/signals/
+Nascent (nascent.today) watches 100+ public sources (preprints, journals, GitHub, Hugging Face, lab blogs and developer communities) and flags terms spreading across research and code before the press picks them up. Each signal gets its own page, e.g. https://nascent.today/signals/
 
 For commercialisation teams, it gives a quick read on where outside interest in a field is building. We're offering founding institutions a free 3-month pilot of our Team plan: daily keyword digests for up to 5 people and a private data feed. I'd just ask for 15 minutes of feedback.
 
@@ -105,11 +105,11 @@ https://nascent.today/pricing/?utm_source=email&utm_campaign=uni#institutions
 
 Hello,
 
-I'm the founder of Nascent (nascent.today), a feed that tracks emerging technology across 120+ public sources and spots ideas moving from papers into code before they're mainstream news.
+I'm the founder of Nascent (nascent.today), a feed that tracks emerging technology across 100+ public sources and spots ideas moving from papers into code before they're mainstream news.
 
 Given OUI's role turning Oxford research into licences and spinouts, I thought a daily, filtered view of what's rising in your key fields (AI, quantum, bio and materials, for example) might help your licensing and ventures teams spot where interest is building.
 
-We're running a free 3-month Team pilot for a small group of founding institutions: up to 5 people, personal keyword digests, and a private data feed for internal tools. All I ask in return is a short feedback call.
+We're running a free 3-month Team pilot for a small group of founding institutions: up to 5 people, daily digests on your team's keywords, and a private data feed for internal tools. All I ask in return is a short feedback call.
 
 Would you be open to it, or could you forward this to the right team?
 
@@ -127,7 +127,7 @@ https://nascent.today/pricing/?utm_source=email&utm_campaign=uni#institutions
 
 Hello,
 
-I'm a Kent founder, just along the coast from you. I run Nascent (nascent.today), which tracks emerging research and technology across 120+ public sources and flags ideas spreading through papers and code before they make the news.
+I'm a Kent founder, just along the coast from you. I run Nascent (nascent.today), which tracks emerging research and technology across 100+ public sources and flags ideas spreading through papers and code before they make the news.
 
 With so many R&D, life-science and engineering companies on site, I wondered whether you'd be interested in offering Nascent to your tenants as a community perk. Any tenant team could take a free 3-month pilot of our Team plan (daily digests on their own keywords, up to 5 people), and I'd be happy to run a short lunchtime session at the park on spotting emerging tech early.
 
@@ -147,11 +147,11 @@ https://nascent.today/pricing/?utm_source=email&utm_campaign=rd#institutions
 
 Hello,
 
-I run Nascent (nascent.today), which tracks emerging technology across 120+ public sources, including arXiv, ESA and NASA news, research journals and developer communities. It flags ideas spreading through research and code before mainstream coverage. Space is one of our busiest topics right now, from BepiColombo's arrival at Mercury to Starship test flights.
+I run Nascent (nascent.today), which tracks emerging technology across 100+ public sources, including arXiv, ESA and NASA news, research journals and developer communities. It flags ideas spreading through research and code before mainstream coverage. Space is one of our busiest topics right now, from BepiColombo's arrival at Mercury to Starship test flights.
 
 As the Catapult helps UK companies adopt space data and technology, I thought your teams might find a daily, filtered view of what's emerging in space and Earth observation useful for scouting and briefings.
 
-We're offering founding organisations a free 3-month pilot of our Team plan: up to 5 people, personal keyword digests, and a private data feed. All I'd ask is a short feedback call.
+We're offering founding organisations a free 3-month pilot of our Team plan: up to 5 people, daily digests on your team's keywords, and a private data feed. All I'd ask is a short feedback call.
 
 Would someone on your team be open to trying it?
 
@@ -169,7 +169,7 @@ https://nascent.today/topics/space/?utm_source=email&utm_campaign=rd
 
 Hello,
 
-I'm the founder of Nascent (nascent.today), a free, open-source feed that tracks emerging technology across 120+ public sources and highlights ideas moving from research and code into the mainstream.
+I'm the founder of Nascent (nascent.today), a free, open-source feed that tracks emerging technology across 100+ public sources and highlights ideas moving from research and code into the mainstream.
 
 As Business Connect helps businesses find support and connections, I wondered whether it could be a useful resource to share with the companies and innovation advisers in your network. The website is free for everyone, and organisations can take a free 3-month pilot of our Team plan for daily, keyword-filtered briefings.
 
@@ -191,7 +191,7 @@ https://nascent.today/?utm_source=email&utm_campaign=rd
 
 Hello,
 
-I run Nascent (nascent.today), which tracks emerging technology across 120+ public sources (preprints, GitHub, Hugging Face, lab blogs, developer communities) and flags ideas spreading through research and code before mainstream coverage.
+I run Nascent (nascent.today), which tracks emerging technology across 100+ public sources (preprints, GitHub, Hugging Face, lab blogs, developer communities) and flags ideas spreading through research and code before mainstream coverage.
 
 Given Digital Catapult's work helping UK businesses adopt advanced digital technologies, I thought your teams might find it useful for scouting and briefings. We're offering founding organisations a free 3-month pilot of our Team plan: daily digests on your own keywords for up to 5 people, plus a private data feed. All I'd ask is a short feedback call.
 
@@ -211,7 +211,7 @@ Hello,
 
 As a European deep-tech investor backing B2B companies from pre-seed to Series A, you'll want to spot technical shifts early, so I thought this might be useful.
 
-I built Nascent (nascent.today). It watches 120+ sources (arXiv, bioRxiv, GitHub, Hugging Face, lab blogs, Hacker News, Product Hunt) and flags terms spreading across research and code before the press covers them. Each signal has its own page: https://nascent.today/signals/
+I built Nascent (nascent.today). It watches 100+ sources (arXiv, bioRxiv, GitHub, Hugging Face, lab blogs, Hacker News, Product Hunt) and flags terms spreading across research and code before the press covers them. Each signal has its own page: https://nascent.today/signals/
 
 I'd be glad to give your team a free 3-month pilot: daily digests on your thesis keywords and a private data feed you can plug into your own tools. In return I'd love 15 minutes of feedback on whether the signals are useful for sourcing.
 
@@ -231,7 +231,7 @@ https://nascent.today/?utm_source=email&utm_campaign=vc
 
 Hello,
 
-I'm the founder of Nascent (nascent.today), which tracks emerging research and technology across 120+ public sources, including bioRxiv, medRxiv, arXiv, journals, GitHub and lab blogs. It flags ideas moving from papers into code before mainstream coverage.
+I'm the founder of Nascent (nascent.today), which tracks emerging research and technology across 100+ public sources, including bioRxiv, medRxiv, arXiv, journals, GitHub and lab blogs. It flags ideas moving from papers into code before mainstream coverage.
 
 For a Cambridge investor across deep tech and life sciences, I thought a daily, filtered view of what's rising in your focus areas could help with sourcing and portfolio support. I'm offering a small group of firms a free 3-month pilot: keyword digests for up to 5 people and a private data feed. All I'd ask is a short feedback call.
 
@@ -250,7 +250,7 @@ https://nascent.today/?utm_source=email&utm_campaign=vc
 
 Hello,
 
-I run Nascent (nascent.today), which tracks emerging tech across 120+ public sources and flags ideas spreading through research and code before mainstream news.
+I run Nascent (nascent.today), which tracks emerging tech across 100+ public sources and flags ideas spreading through research and code before mainstream news.
 
 I'd like to offer your accelerator startups free access as a programme perk: each team in your 10-week cohort could get Nascent Pro free for the programme (daily digests on their own keywords, plus the AI morning brief). It's useful for founders keeping up with competitors and research in their space.
 
@@ -267,7 +267,7 @@ info@betttech.co.uk · https://nascent.today/?utm_source=form&utm_campaign=accel
 
 Hello,
 
-I built Nascent (nascent.today) from my own master's project: it tracks emerging research and technology across 120+ public sources (arXiv, bioRxiv, journals, GitHub, Hugging Face) and flags ideas moving from papers into code before they're news.
+I built Nascent (nascent.today) from my own master's project: it tracks emerging research and technology across 100+ public sources (arXiv, bioRxiv, journals, GitHub, Hugging Face) and flags ideas moving from papers into code before they're news.
 
 I think it could help the venture scientists you back keep track of their field and their competitors. I'd be glad to give everyone in your current programmes Nascent Pro free for the length of the programme, and to give your team a free pilot of our Team plan.
 
@@ -285,7 +285,7 @@ info@betttech.co.uk · https://nascent.today/?utm_source=form&utm_campaign=phd
 
 Hello,
 
-I'm a Kent founder, and I've just launched Nascent (nascent.today), a free, open-source site that tracks emerging technology across 120+ public sources and flags ideas spreading through research and code before mainstream news.
+I'm a Kent founder, and I've just launched Nascent (nascent.today), a free, open-source site that tracks emerging technology across 100+ public sources and flags ideas spreading through research and code before mainstream news.
 
 As you support innovative businesses across Kent, including at Discovery Park, I wondered whether Nascent could be a useful resource to share with the companies you work with. Kent organisations can take a free 3-month pilot of our Team plan for daily, keyword-filtered briefings.
 

@@ -80,6 +80,12 @@ class WeeklyTests(unittest.TestCase):
         self.assertIn(p["body"], text)  # the list is never the part that gets dropped
 
 
+class LaunchDay(unittest.TestCase):
+    def test_launch_day_is_a_friday_with_no_weekly_list(self):
+        self.assertEqual(date(2027, 1, 15).weekday(), 4)
+        self.assertIn("2027-01-15", social.NO_WEEKLY_ON)
+
+
 class AlreadyTests(unittest.TestCase):
     def test_signal_posts_match_on_their_link(self):
         p = {"url": "https://nascent.today/signals/x/"}

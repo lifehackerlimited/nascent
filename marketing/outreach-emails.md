@@ -20,7 +20,7 @@ Hi [Name],
 
 I saw [specific thing, e.g. "the new AI and robotics centre you launched this term"], so I thought this might be useful.
 
-I've built Nascent (nascent.today), which tracks emerging technology across 120+ public sources: arXiv, bioRxiv, journals, university newsrooms, GitHub, Hugging Face and more. It flags "signals": ideas moving from papers into code before they're news.
+I've built Nascent (nascent.today), which tracks emerging technology across 100+ public sources: arXiv, bioRxiv, journals, university newsrooms, GitHub, Hugging Face and more. It flags "signals": ideas moving from papers into code before they're news.
 
 We're offering the first 25 institutions a free 3-month pilot of our Team plan: daily digests filtered to the fields your researchers care about, plus a private data feed for your own tools. No cost, cancel any time. In return, I'd value a 15-minute feedback call.
 
@@ -41,7 +41,7 @@ Hi [Name],
 
 [Personal line, e.g. "Congratulations on the new materials lab in Bristol."]
 
-Teams like yours spend hours each week scanning journals, preprints and tech news. Nascent (nascent.today) does that automatically across 120+ sources and sends each person a daily digest filtered to their keywords. Its "signals" report highlights ideas that are showing up in research and code before mainstream coverage.
+Teams like yours spend hours each week scanning journals, preprints and tech news. Nascent (nascent.today) does that automatically across 100+ sources and sends your team a daily digest filtered to the keywords you choose. Its "signals" report highlights ideas that are showing up in research and code before mainstream coverage.
 
 I'm offering a free 3-month pilot of our Team plan (up to 5 people, plus a private data feed for your dashboards or internal tools) to a small group of founding organisations. All I ask is a short feedback call.
 
@@ -62,7 +62,7 @@ Hi [Name],
 
 [Personal line, e.g. "Enjoyed your post on climate hardware."]
 
-I built Nascent (nascent.today) to catch emerging tech early. It watches 120+ sources (preprints, GitHub, Hugging Face, Product Hunt, Hacker News, lab blogs) and flags ideas spreading across research and code before the press picks them up. Each signal has its own page, e.g. nascent.today/signals/
+I built Nascent (nascent.today) to catch emerging tech early. It watches 100+ sources (preprints, GitHub, Hugging Face, Product Hunt, Hacker News, lab blogs) and flags ideas spreading across research and code before the press picks them up. Each signal has its own page, e.g. nascent.today/signals/
 
 Happy to give your team a free 3-month pilot: daily digests on your thesis keywords and a private data feed. I'd just like 15 minutes of feedback on whether the signals are useful for sourcing.
 

@@ -1,4 +1,5 @@
 name: Email digests
+run-name: "Email digests: ${{ inputs.job }}"   # heartbeat.yml looks for "daily" to see whether today's has gone
 
 # Every morning: daily digests for paid subscribers who chose daily (scripts/digest.py).
 # Mondays as well: weekly digests for paid subscribers who chose weekly, and the ONE free weekly email
@@ -11,16 +12,19 @@ name: Email digests
 #   dry-run       followers are read, their emails are built and counted in the log, and none of them is sent.
 #   send          followers get the weekly email too.
 #
+# There is no schedule here: GitHub was starting it anywhere from 2 to 19 hours late, and on 14 December 2026 not at all,
+# so that Monday's weekly email never went. heartbeat.yml starts the "daily" job instead, in the first hour after
+# 07:00 UTC, and tries again the next hour if it failed. Each email has its own key, so a second run
+# reaches only the people the first one missed.
+#
 # Run workflow → "weekly-check" builds the free weekly email for the real lists on any day, prints the counts and
-# sends nothing at all. "daily" is the same job the schedule runs, and it does send.
+# sends nothing at all. "daily" is the same job the heartbeat runs, and it does send.
 
 on:
-  schedule:
-    - cron: "7 7 * * *"   # every morning, ~07:00 UK time (08:00 in summer); weekly emails go out on Mondays
   workflow_dispatch:
     inputs:
       job:
-        description: "weekly-check builds the free weekly email and sends nothing; daily is the real scheduled job and sends"
+        description: "weekly-check builds the free weekly email and sends nothing; daily is the real morning job and sends"
         type: choice
         options: [weekly-check, daily]
         default: weekly-check
@@ -35,7 +39,7 @@ concurrency:
 jobs:
   send:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,7 +50,7 @@ jobs:
       - name: Send digests
         run: python scripts/digest.py "$JOB"
         env:
-          JOB: ${{ github.event_name == 'workflow_dispatch' && inputs.job || 'daily' }}
+          JOB: ${{ inputs.job }}
           STRIPE_KEY: ${{ secrets.STRIPE_KEY }}            # Stripe restricted key, read-only
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           DIGEST_FROM: ${{ vars.DIGEST_FROM }}             # e.g. Nascent <signals@nascent.today>

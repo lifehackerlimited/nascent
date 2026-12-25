@@ -92,7 +92,7 @@ X = 92*S
 d.text((X, 78*S), 'Nascent', font=bold, fill=TEXT)
 d.text((X, 208*S), 'Emerging tech before it hits the mainstream', font=demi, fill=TEXT)
 d.text((X, 258*S), 'Signals from research papers and code, before the news.', font=med, fill=MUTED)
-d.text((X, 306*S), 'nascent.today  ·  120+ sources  ·  refreshed hourly', font=mono, fill=TEAL)
+d.text((X, 306*S), 'nascent.today  ·  100+ sources  ·  refreshed every few hours', font=mono, fill=TEAL)
 
 OUT_W = int(sys.argv[2]) if len(sys.argv) > 2 else 1500  # 1500 for Mastodon, 3000 for Bluesky
 out = img.convert('RGB').resize((OUT_W, OUT_W // 3), Image.LANCZOS)

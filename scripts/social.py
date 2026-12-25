@@ -184,6 +184,10 @@ def pick_weekly(history, today=None, room=200):
     }
 
 
+# Fridays without the weekly list, so the day's one post can be something else. 15 Jan 2027: Product Hunt launch day.
+NO_WEEKLY_ON = {"2027-01-15"}
+
+
 def weekly_day():
     v = ENV("SOCIAL_WEEKLY_DAY").lower()
     if v == "off":
@@ -198,7 +202,7 @@ def pick(social):
     early = pick_early(social, history)
     if early:
         return early
-    if NOW.weekday() == weekly_day():
+    if NOW.weekday() == weekly_day() and NOW.strftime("%Y-%m-%d") not in NO_WEEKLY_ON:
         weekly = pick_weekly(history)
         if weekly and weekly["key"] not in posted:
             return weekly

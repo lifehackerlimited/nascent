@@ -1,0 +1,5 @@
+# Terms the AI check got wrong: real, specific and new, but it said no. One per line, lower case.
+#
+# scripts/summarize.py asks Claude whether each candidate signal names something specific and new. Its answers are in
+# https://nascent.today/data/state.json under "verdicts". A term listed here is shown whatever the answer was. For the
+# opposite mistake (it said yes to junk), use signal_stoplist.txt.

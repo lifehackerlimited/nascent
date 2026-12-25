@@ -70,7 +70,7 @@ BASE = (os.environ.get("SITE_URL") or CFG["site_url"]).rstrip("/")  # SITE_URL o
 ABS = (urllib.parse.urlparse(BASE).path.rstrip("/") or "") + "/"  # e.g. "/nascent/" or "/"
 NOW = datetime.now(timezone.utc)
 UPDATED = "23 November 2026"          # terms
-PRIVACY_UPDATED = "16 December 2026"   # privacy policy
+PRIVACY_UPDATED = "25 December 2026"   # privacy policy
 P = CFG["plans"]
 CUR = P["currency"]
 KIND_ONE = {"research": "Research", "news": "News", "insight": "Insight", "solution": "Solution",
@@ -176,6 +176,26 @@ def footer() -> str:
     </nav>
     <p>{E(NAME)} is open source and run by {E(c["name"].rstrip("."))}. Content belongs to the original publishers; every story links to its source.</p>
   </footer>"""
+
+
+def redirect_page(path: str, to: str, title: str) -> None:
+    """An old address that sends people (and search engines) on to the page that replaced it."""
+    url = f"{BASE}/{to}"
+    out = os.path.join(SITE, path.strip("/"), "index.html")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{E(title)}</title>
+  <link rel="canonical" href="{E(url)}">
+  <meta http-equiv="refresh" content="0; url={E(ABS + to)}">
+</head>
+<body><p>This page has moved to <a href="{E(ABS + to)}">{E(title)}</a>.</p></body>
+</html>
+""")
 
 
 def page(path: str, title: str, desc: str, body: str, noindex: bool = False, scripts: tuple = (), social: dict | None = None) -> None:
@@ -321,14 +341,14 @@ def institutions_block() -> str:
       <div>
         <p class="eyebrow">For institutions</p>
         <h2>Founding institution pilot: {ip.get("months", 3)} months of Team, free</h2>
-        <p>For university research offices and centres, libraries, innovation teams and corporate R&amp;D. Your team gets daily digests filtered to the fields you track, the Nascent signals report, and a private JSON feed with a 180-day archive you can plug into your own tools.</p>
+        <p>For university research offices and centres, libraries, innovation teams and corporate R&amp;D. Your team gets daily digests filtered to the fields you track, the Nascent signals report, and a private JSON feed with an archive of up to the last 10 weeks you can plug into your own tools.</p>
         <p class="muted">Open to the first {ip.get("places", 25)} organisations. Use code <b class="code">{E(ip["code"])}</b> at checkout: the first {P["trial_days"]} days are a free trial and the code covers the next two months. Cancel any time before it ends and you pay nothing. All we ask is a 15-minute feedback call.</p>
         <div class="btn-row">{start}<a class="btn" href="{E(mail)}">Email us about a pilot</a></div>
       </div>
       <ul class="inst-list">
         <li><b>Horizon scanning</b> without the manual trawl through journals and newsrooms</li>
         <li><b>Early signals</b> on ideas moving from papers to code, before they're news</li>
-        <li><b>Up to {P["team_seats"]} people</b> on one plan, each with their own keywords</li>
+        <li><b>Up to {P["team_seats"]} people</b> on one plan, sharing one set of keywords</li>
         <li><b>Your data, your tools</b> with a private feed for dashboards, Slack or an internal assistant</li>
       </ul>
     </section>"""
@@ -345,6 +365,8 @@ def build_pricing():
         return f'<span class="{cls} is-disabled" aria-disabled="true">Opening soon</span>'
 
     t = P["trial_days"]
+    # The one-field form on the homepage is the quick way in; Stripe's checkout is the fallback while it is off.
+    free = f'<a class="btn" href="{ABS}#signup">Get the weekly email</a>' if follow_endpoint() else btn("free", "Get the weekly digest")
     body = f"""    <section class="page-hero">
       <p class="eyebrow">Pricing</p>
       <h1>Free to read. <em>Pro</em> to stay ahead.</h1>
@@ -360,13 +382,13 @@ def build_pricing():
         <p class="price"><span class="amt">{CUR}0</span></p>
         <p class="plan-for">For curious readers</p>
         <ul>
-          <li>The full live feed from 120+ sources</li>
+          <li>The full live feed from over 100 sources</li>
           <li>Search, topics, Nascent signals, merged stories</li>
           <li>Saved stories and a private <b>For you</b> view</li>
           <li>Weekly email digest</li>
           <li>RSS feeds for every topic</li>
         </ul>
-        {btn("free", "Get the weekly digest")}
+        {free}
       </article>
       <article class="plan plan-featured">
         <p class="plan-tag">Most popular</p>
@@ -400,8 +422,8 @@ def build_pricing():
         <p class="price"><span class="amt">{CUR}{P["team_monthly"]}</span><small>/month</small></p>
         <p class="plan-for">For startups, labs, funds and newsrooms</p>
         <ul>
-          <li>Pro digests for up to {P["team_seats"]} people</li>
-          <li>Private data feed for your own tools, with a 180-day archive</li>
+          <li>Pro digests for up to {P["team_seats"]} people, on one shared set of keywords</li>
+          <li>Private data feed for your own tools, with an archive of up to the last 10 weeks</li>
           <li>Priority requests for new sources</li>
           <li>Invoices for your finance team</li>
         </ul>
@@ -484,7 +506,7 @@ def build_legal():
       <p>You don't need an account to read {E(NAME)}. {READ_COOKIES} Saved stories, followed topics, muted sources, your theme, your <b>For you</b> preferences and the time of your last visit (used to mark stories as new) are stored in your browser's local storage on your device only. They're never sent to us, and you can clear them at any time from the <a href="{ABS}account/">account page</a>.</p>
       <p>The site is hosted on GitHub Pages. GitHub processes visitors' IP addresses to deliver the site and keep it secure (see GitHub's privacy statement).{COOKIES_SECTION}{" We count visits with GoatCounter, which uses no cookies and does not identify individual visitors." if (CFG.get("analytics") or {}).get("goatcounter") else ""}</p>
       <h2>Subscriptions and email digests</h2>
-      <p>If you sign up for a plan (including the free weekly digest), we process your name, email address, plan, digest keywords and billing history to provide the service. The lawful basis is <b>performance of a contract</b>. For the free digest, the basis is your <b>consent</b>, which you can withdraw at any time by unsubscribing.</p>
+      <p>If you sign up for a plan (or joined the free weekly digest through Stripe checkout), we process your name, email address, plan, digest keywords and billing history to provide the service. The lawful basis is <b>performance of a contract</b>. For the free digest, the basis is your <b>consent</b>, which you can withdraw at any time by unsubscribing.</p>
       <ul>
         <li><b>Stripe</b> handles sign-up, payments, invoices, tax and the account portal, and is the reseller (merchant of record) for paid plans. Card details go directly to Stripe and are never seen or stored by us.</li>
         <li><b>Resend</b> delivers digest emails on our behalf.</li>
@@ -492,7 +514,7 @@ def build_legal():
       </ul>
       <p>These providers may process data in the United States under the UK International Data Transfer Addendum, the UK–US Data Bridge or equivalent safeguards. We keep subscription and billing records for up to 6 years after your subscription ends to meet UK tax law, then delete them.</p>
       <h2 id="follow">Following a topic by email</h2>
-      <p>On topic and signal pages you can ask us to email you when signals rise. You give us your email address and nothing else. We then send you one email asking you to confirm. You're only added to the list when you click the link in it. If you don't, we delete your address within 7 days.</p>
+      <p>On the homepage and on topic and signal pages you can ask us to email you when signals rise. This is also how you join the free weekly email. You give us your email address and nothing else. We then send you one email asking you to confirm. You're only added to the list when you click the link in it. If you don't, we delete your address within 7 days.</p>
       <p>This is all we store about you:</p>
       <ul>
         <li>your email address</li>
@@ -506,7 +528,7 @@ def build_legal():
       <p>Every email has an unsubscribe link that works in one click, with no login. When you unsubscribe, we delete your address straight away. We don't keep it on any list afterwards.</p>
       <p>The lawful basis is your <b>consent</b>. <b>Cloudflare</b> runs the sign-up form and stores the list, <b>Resend</b> delivers the emails, and <b>GitHub</b> runs the job that puts the weekly email together. The same safeguards for transfers outside the UK apply.</p>
       <h2>AI summaries</h2>
-      <p>Some story summaries are written with an AI model (Anthropic's Claude). Only public article titles and excerpts are sent. No personal data is sent.</p>
+      <p>Some story summaries are written with an AI model (Anthropic's Claude). The same model helps decide which terms count as signals. Only public article titles and excerpts are sent. No personal data is sent.</p>
       <h2>Your rights</h2>
       <p>You can ask to access, correct, export or delete your personal data, or object to how we use it, by emailing <a href="mailto:{em}">{em}</a>. We reply within one month. If you're unhappy with how we handle your data, you can complain to the Information Commissioner's Office (ico.org.uk).</p>
     </section>"""
@@ -671,6 +693,37 @@ def sparkline(history: list) -> str:
             f'<figcaption>Daily signal score, {E(fmt_date(pts[0][0]))} – {E(fmt_date(pts[-1][0]))} · low {lo}, high {hi}</figcaption></figure>')
 
 
+def load_retired() -> dict:
+    try:
+        return json.load(open(os.path.join(SITE, "data", "retired.json"), encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def build_old_signal_addresses():
+    """Every signal address ever published keeps answering: a redirect when the idea lives at another address, or a
+    short note when it is no longer a signal. None of these are in the sitemap."""
+    taken = {h["slug"] for h in SIGNALS}
+    for h in SIGNALS:
+        for slug in h.get("aliases", []):
+            if slug not in taken:
+                taken.add(slug)
+                redirect_page(f"signals/{slug}/", f"signals/{h['slug']}/", f"{nice(h['term'])} — {NAME}")
+    for slug, r in load_retired().items():
+        if slug in taken or not re.fullmatch(r"[a-z0-9-]{1,60}", slug):
+            continue
+        term = nice(r.get("term") or slug.replace("-", " "))
+        when = f" It was last flagged on {fmt_date(r['last_flagged'])}." if r.get("last_flagged") else ""
+        text = f"“{term}” is no longer a Nascent signal.{when} Signals are ideas that are new and still spreading, so the list keeps changing."
+        body = f"""    <section class="page-hero">
+      <p class="eyebrow"><a href="{ABS}signals/">Nascent signals</a></p>
+      <h1>{E(term)}</h1>
+      <p class="lede">{E(text)}</p>
+      <div class="btn-row"><a class="btn btn-primary" href="{ABS}signals/">See what's rising now</a><a class="btn" href="{ABS}#q={urllib.parse.quote(r.get("term") or "")}">Search the live feed</a></div>
+    </section>"""
+        page(f"signals/{slug}/", f"{term}: past signal — {NAME}", text, body, noindex=True)
+
+
 def share_row(term: str, url: str) -> str:
     """Plain share links (no third-party scripts) plus a copy-link button handled by assets/pages.js."""
     text = f"“{term}” is a rising signal on {NAME}"
@@ -766,7 +819,7 @@ def build_signals():
     body = f"""    <section class="page-hero">
       <p class="eyebrow">Nascent signals</p>
       <h1>Ideas before they hit the mainstream</h1>
-      <p class="lede">Terms spreading across research papers, open-source code and developer discussion before most news outlets cover them. Updated every hour; each signal keeps its own page.</p>
+      <p class="lede">Terms spreading across research papers, open-source code and developer discussion before most news outlets cover them. Refreshed every few hours, and links to a signal keep working after it drops off the list.</p>
       {follow_form("all", "new", anchor=True)}
       <div class="btn-row">{'<a class="btn" href="' + ABS + 'pricing/">Daily digests and Team plans</a>' if follow_endpoint() else '<a class="btn btn-primary" href="' + ABS + 'pricing/">Get signals by email</a>'}<a class="btn" href="{ABS}">Open the live feed</a></div>
     </section>
@@ -782,7 +835,8 @@ def build_signals():
         <li>it reads as the name of one thing: not a verb and its object ("look like"), a headline format ("deep dive"), a person, organisation or place, a household name or a long-standing field;</li>
         <li>it appears in at least 3 different stories, from at least 3 independent source groups, in at least 2 of the three kinds of source: research papers, code and discussion. News coverage doesn't count towards that, and the same headline from several feeds counts once;</li>
         <li>it is in under 3% of all stories, and under half of its stories are news;</li>
-        <li>it is rising: once there are two weeks of history, at least 35% of its 30-day mentions must come from the last 7 days.</li>
+        <li>it is rising: once there are two weeks of history, its share of mentions from the last 7 days must be at least 1.3 times the share for all stories;</li>
+        <li>an AI model, shown only the public headlines, agrees that it names something specific and new. That check can be wrong, and we correct it by hand when we spot a mistake.</li>
       </ul>
       <p>The score (0–99) is 35% source-group spread, 25% stage spread, 20% how many mentions are from the last 3 days and 20% how new the term is. It is cut by up to 75% as mainstream outlets pick the term up, and boosted 10% when papers mention it but news doesn't yet. The one-line descriptions are written by an AI model and can be wrong. The code is open source: <a href="https://github.com/lifehackerlimited/nascent/blob/main/scripts/enrich.py">enrich.py</a>.</p>
     </section>"""
@@ -900,6 +954,7 @@ def main():
     build_legal()
     build_topics()
     build_signals()
+    build_old_signal_addresses()
     build_follow_pages()
     build_404()
     atom("feed.xml", f"{NAME} — latest", sorted(FEED.get("items", []), key=lambda i: i["published"], reverse=True)[:60])

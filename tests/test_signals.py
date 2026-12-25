@@ -88,8 +88,8 @@ class TermShape(unittest.TestCase):
 
     def test_a_pair_of_words_does_not_reach_across_punctuation(self):
         self.assertNotIn("curation coding", enrich.terms_of("Agentic Curation: Coding Robots Train Policies"))
-        self.assertNotIn("solar wind", enrich.terms_of("A mix of Solar & Wind with storage"))
-        self.assertIn("solar wind", enrich.terms_of("Turbulence in the solar wind upstream of Mars"))
+        self.assertNotIn("ion trap", enrich.terms_of("A mix of Ion & Trap with storage"))
+        self.assertIn("ion trap", enrich.terms_of("Noise in the ion trap on a chip"))
 
     def test_accents_possessives_and_contractions(self):
         self.assertFalse(any("pok" in t.split() or "mon" in t.split() for t in enrich.terms_of("Pokémon cards graded by robots")))

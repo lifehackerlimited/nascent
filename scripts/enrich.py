@@ -8,9 +8,12 @@ previously *published* site, so the GitHub workflow never needs write access to 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
+import time
+import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -168,15 +171,31 @@ def _ts(i) -> float:
 
 
 # ------------------------------------------------------------------ state from the live site
-def fetch_previous(site_url: str, path: str, default):
-    if not site_url:
-        return default
-    try:
-        req = urllib.request.Request(f"{site_url.rstrip('/')}/{path}", headers={"User-Agent": "Nascent-Collector/2.0"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read(60_000_000))
-    except Exception:
-        return default
+def fetch_previous(site_url: str, path: str, default, tries: int = 3, wait: float = 5, required: bool = False):
+    """A file from the published site, or `default` when the site doesn't have it yet (404).
+
+    `required`: the site always has this file, so a 404 means the hosting is broken, not that the file is new. Only a
+    brand new copy of the site has none: set NASCENT_FIRST_RUN=1 for its first run.
+
+    Any other failure is retried and then raised. The published copy is the only copy of the signal history, the
+    archive and the first-seen dates, so carrying on with an empty one would publish over it and lose the lot.
+    Stopping leaves the last good site up, and the next hourly run tries again."""
+    url = f"{site_url.rstrip('/')}/{path}"
+    for attempt in range(1, tries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Nascent-Collector/2.0"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and (not required or os.environ.get("NASCENT_FIRST_RUN")):
+                return default
+            err = e
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            err = e
+        if attempt < tries:
+            time.sleep(wait)
+    raise RuntimeError(f"Could not read the published {os.path.basename(path)} ({type(err).__name__}: {err}); "
+                       "stopping so it isn't overwritten")
 
 
 def private_archive_path(key: str) -> str:
@@ -331,9 +350,9 @@ LY_NOUNS = {"assembly", "webassembly", "anomaly", "supply", "family", "monopoly"
 VERSION = re.compile(r"v?\d+(\.\d+)*[a-z]?")  # "v1.0", "2.5", "v2": a version number, not a name
 
 
-def _stoplist() -> set:
-    """scripts/signal_stoplist.txt: exact terms the rules above let through. One per line, # for comments."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signal_stoplist.txt")
+def _term_file(name: str) -> set:
+    """A list of exact terms kept next to this script. One per line, # for comments."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
     try:
         with open(path, encoding="utf-8") as f:
             return {" ".join(l.split("#", 1)[0].lower().split()) for l in f} - {""}
@@ -341,7 +360,8 @@ def _stoplist() -> set:
         return set()
 
 
-STOPLIST = _stoplist()
+STOPLIST = _term_file("signal_stoplist.txt")    # terms the rules above let through and shouldn't
+ALLOWLIST = _term_file("signal_allowlist.txt")  # terms the AI check rejected and shouldn't have
 
 
 def name_word(w: str) -> bool:
@@ -374,6 +394,11 @@ def plural_stem(t: str) -> str:
     if re.search(r"(?:ss|x|z|ch|sh)es$", t):
         return t[:-2]
     return re.sub(r"(?<=[a-z]{2}[a-rt-z])s$", "", t)
+
+
+def signal_key(term: str) -> str:
+    """What makes two terms the same signal: "coding agent" and "Coding agents" share a key."""
+    return plural_stem(term.lower())
 
 
 def is_generic(t: str) -> bool:
@@ -445,23 +470,30 @@ def evidence(docs: list) -> dict | None:
     return {"stories": stories, "families": fams, "stages": {k for k in (*EVIDENCE, "news") if counts[k]}, "counts": counts}
 
 
-def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
-    """Ideas showing up across papers, code and discussion before mainstream outlets cover them."""
+RISING = 1.3  # a term's share of mentions in the last 7 days, against the whole archive's share
+
+
+def nascent_signals(archive: list, first_seen: dict, limit: int = 12, rejected=frozenset()):
+    """Ideas showing up across papers, code and discussion before mainstream outlets cover them.
+    `rejected`: signal keys the AI check has turned down, left out before near-duplicates are compared so that a bad
+    phrase can't push out a good one about the same stories."""
     recent = [a for a in archive if a["p"] >= iso_ago(days=21)]
     n_docs = max(len(recent), 1)
     by_term = defaultdict(list)
     for a in recent:
         for t in terms_of(a["t"]):
             by_term[t].append(a)
-    # Rising, not steady: once the archive holds 2+ weeks, a term must have at least 35% of its 30-day mentions in
-    # the last 7 days (an even spread would be ~23%). Terms that are always around never qualify.
+    # Rising, not steady: once the archive holds 2+ weeks, a term's share of mentions in the last 7 days must be at
+    # least RISING times the archive's own share. Comparing with the archive, not a fixed number, keeps the test
+    # honest when the archive covers fewer than 30 days or a holiday week is quiet.
     span = 0
     if archive:
         oldest = min(a["p"] for a in archive)
         span = (NOW - datetime.strptime(oldest, ISO).replace(tzinfo=timezone.utc)).days
-    total30, last7 = Counter(), Counter()
+    total30, last7, need = Counter(), Counter(), 0.0
     if span >= 14:
         week = iso_ago(days=7)
+        need = min(0.8, RISING * sum(a["p"] >= week for a in archive) / len(archive))
         for a in archive:
             for t in terms_of(a["t"]):
                 total30[t] += 1
@@ -471,7 +503,9 @@ def nascent_signals(archive: list, first_seen: dict, limit: int = 12):
     for t, docs in by_term.items():
         if not is_term(t) or is_generic(t):
             continue  # not the name of one thing, or a household name / a product of one ("apple music")
-        if span >= 14 and total30[t] and last7[t] / total30[t] < 0.35:
+        if signal_key(t) in rejected:
+            continue
+        if total30[t] and last7[t] / total30[t] < need:
             continue
         if len(docs) / n_docs > 0.03:
             continue
@@ -520,18 +554,27 @@ def signal_topics(docs: list) -> list:
     return [t for t, c in counts.most_common(2) if c * 3 >= len(docs)]
 
 
-def update_first_seen(first_seen: dict, archive: list) -> dict:
-    """Remember when each recurring term first appeared, so 'new' ideas can be told from old ones."""
+def update_first_seen(first_seen: dict, archive: list, history=()) -> dict:
+    """Remember when each recurring term first appeared, so 'new' ideas can be told from old ones.
+
+    A term keeps its date for as long as it is still being mentioned, and for 180 days after the last time it was
+    recorded. (Dates used to be dropped after 60 days whatever happened, which made a long-running idea look new.)
+    `history`: the signal history, whose dates win when they are earlier."""
     counts, earliest = Counter(), {}
     for a in archive:
         for t in terms_of(a["t"]):
             counts[t] += 1
             if t not in earliest or a["p"] < earliest[t]:
                 earliest[t] = a["p"]
-    fs = {t: d for t, d in first_seen.items() if d >= iso_ago(days=60)}
+    cutoff = iso_ago(days=180)
+    fs = {t: d for t, d in first_seen.items() if t in counts or d >= cutoff}
     for t, c in counts.items():
         if c >= 2 and (t not in fs or earliest[t] < fs[t]):
             fs[t] = earliest[t]
+    for h in history:
+        t, d = h.get("term"), h.get("first_seen")
+        if t and d and d < fs.get(t, "9"):
+            fs[t] = d
     return fs
 
 
@@ -540,19 +583,121 @@ def slugify(term: str) -> str:
     return s[:60] or "signal"
 
 
-def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> list:
-    """Every term that has ever been a Nascent signal, so each one keeps a permanent page (signals/<slug>/)
-    after it drops off the live panel. Stored publicly at data/signals.json."""
+# ------------------------------------------------------------------ AI check: is it really a signal?
+# scripts/summarize.py asks Claude whether each candidate names something specific and new, and keeps the answers in
+# state.json ("verdicts"), one per signal key: {"keep": bool, "same_as": key or None, "on": date}.
+
+ALLOWED_KEYS = {signal_key(t) for t in ALLOWLIST}
+
+
+def approved(term: str, verdicts: dict, published: bool = False) -> bool:
+    """May this term be shown? A verdict decides. Without one: yes if there are no verdicts at all (no API key, so
+    only the rules above apply) or the term already has a page; otherwise it waits for a verdict, so nothing
+    unchecked appears while the API is down."""
+    key = signal_key(term)
+    if key in ALLOWED_KEYS:
+        return True
+    if key in verdicts:
+        return bool(verdicts[key].get("keep"))
+    return published or not verdicts
+
+
+def rejected_keys(verdicts: dict) -> set:
+    return {k for k in verdicts if not approved(k, verdicts)}
+
+
+def prune_verdicts(verdicts: dict, history: list, keep_days: int = 90) -> dict:
+    """Forget old answers about terms that aren't signals, so they can be asked again if the term comes back."""
+    cutoff = (NOW - timedelta(days=keep_days)).strftime("%Y-%m-%d")
+    pages = {signal_key(h["term"]) for h in history}
+    return {k: v for k, v in verdicts.items() if k in pages or v.get("on", "") >= cutoff}
+
+
+# ------------------------------------------------------------------ signal pages and their addresses
+def _merge_entries(a: dict, b: dict) -> dict:
+    """Two history entries for one signal ("coding agent", "coding agents") become one: the address and first-flagged
+    date of the older, the current numbers of the more recent, and both sets of days and stories."""
+    old, new = sorted((a, b), key=lambda h: h.get("first_flagged") or "9999")
+    late, early = (a, b) if a.get("last_flagged", "") >= b.get("last_flagged", "") else (b, a)
+    out = {**early, **late, "slug": old["slug"], "first_flagged": old.get("first_flagged"),
+           "first_news": old.get("first_news"), "peak": max(a.get("peak", 0), b.get("peak", 0))}
+    out["about"] = late.get("about") or early.get("about")
+    if not out["about"]:
+        del out["about"]
+    seen = [h["first_seen"] for h in (a, b) if h.get("first_seen")]
+    if seen:
+        out["first_seen"] = min(seen)
+    days = dict(early.get("history", []))
+    for d, v in late.get("history", []):
+        days[d] = max(days.get(d, 0), v)
+    out["history"] = [list(x) for x in sorted(days.items())][-90:]
+    out["items"] = _merge_items(late.get("items", []), early.get("items", []))
+    out["aliases"] = sorted({*a.get("aliases", []), *b.get("aliases", []), new["slug"]} - {old["slug"]})
+    return out
+
+
+def _fold(keep: dict, dup: dict) -> dict:
+    """The AI check called `dup` another name for `keep`: `keep` stays as it is and takes over dup's address, days,
+    stories and earlier date."""
+    out = _merge_entries(keep, dup)
+    for k in ("slug", "term", "score", "stages", "sources", "mentions", "mainstream", "topics", "about"):
+        if k in keep:
+            out[k] = keep[k]
+    out["last_flagged"] = keep.get("last_flagged")
+    if out["first_flagged"] != keep.get("first_flagged"):
+        out["first_news"] = None  # what the news said about this name on the other name's first day isn't known
+    out["aliases"] = sorted({*keep.get("aliases", []), *dup.get("aliases", []), dup["slug"]} - {out["slug"]})
+    return out
+
+
+def _merge_items(first: list, second: list) -> list:
+    seen, merged = set(), []
+    for it in list(first) + list(second):
+        if it.get("id") and it["id"] not in seen:
+            seen.add(it["id"])
+            merged.append(it)
+    return sorted(merged, key=lambda x: x.get("p", ""), reverse=True)[:12]
+
+
+def seed_retired(retired: dict) -> dict:
+    """Addresses that stopped working before they were recorded here (scripts/retired_signals.json), plus `retired`."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "retired_signals.json")
+    with open(path, encoding="utf-8") as f:
+        return {**json.load(f), **retired}
+
+
+def update_signal_history(prev: list, signals: list, keep_days: int = 180, retired: dict | None = None,
+                          verdicts: dict | None = None) -> list:
+    """Every term that has been a Nascent signal, so each one keeps its page (signals/<slug>/) after it drops off the
+    live panel. Stored publicly at data/signals.json.
+
+    An address, once published, always answers. `retired` (changed in place, stored at data/retired.json) collects the
+    addresses of pages that go away: {slug: {"term", "first_flagged", "last_flagged"}}. An entry's own `aliases` are
+    its other addresses, which build.py redirects to it. A page turned down by the AI check also leaves its whole
+    `entry` there, so nothing is lost if the check was wrong: adding the term to the allowlist brings the page back."""
     today = NOW.strftime("%Y-%m-%d")
-    hist = {h["slug"]: h for h in prev if isinstance(h, dict) and h.get("slug")}
+    retired = {} if retired is None else retired
+    verdicts = verdicts or {}
+
+    hist = {}  # signal key -> entry
+    for h in prev:
+        if isinstance(h, dict) and h.get("slug") and h.get("term"):
+            key = signal_key(h["term"])
+            hist[key] = _merge_entries(hist[key], h) if key in hist else h
+
     for s in signals:
-        slug = slugify(s["term"])
+        key, slug = signal_key(s["term"]), slugify(s["term"])
+        if key not in hist:  # the same address under a differently punctuated name is the same page
+            key = next((k for k, h in hist.items() if h["slug"] == slug), key)
         # first_news: how many news stories mentioned the term on the day we first flagged it. social.py uses it to
         # say "spotted early" only when that was none.
-        h = hist.get(slug) or {"slug": slug, "term": s["term"], "first_flagged": today, "peak": 0, "history": [], "items": [],
-                               "first_news": (s.get("stages") or {}).get("news", 0)}
+        h = hist.get(key) or {"slug": slug, "term": s["term"], "first_flagged": today, "peak": 0, "history": [], "items": [],
+                              "first_news": (s.get("stages") or {}).get("news", 0)}
+        if signal_key(h["term"]) != signal_key(s["term"]):
+            h["term"] = s["term"]  # otherwise the page keeps its name, not singular one hour and plural the next
         h.update({
-            "term": s["term"], "last_flagged": today, "score": s["score"], "first_seen": s.get("first_seen"),
+            "last_flagged": today, "score": s["score"],
+            "first_seen": min(filter(None, (h.get("first_seen"), s.get("first_seen"))), default=None),
             "stages": s.get("stages", {}), "sources": s.get("sources", 0), "mentions": s.get("mentions", 0),
             "mainstream": s.get("mainstream", False), "topics": s.get("topics", h.get("topics", [])),
         })
@@ -560,24 +705,84 @@ def update_signal_history(prev: list, signals: list, keep_days: int = 180) -> li
         days = dict(h.get("history", []))
         days[today] = max(days.get(today, 0), s["score"])
         h["history"] = sorted(days.items())[-90:]
-        seen, merged = set(), []
-        for it in list(s.get("items", [])) + h.get("items", []):
-            if it.get("id") and it["id"] not in seen:
-                seen.add(it["id"])
-                merged.append(it)
-        h["items"] = sorted(merged, key=lambda x: x.get("p", ""), reverse=True)[:12]
-        hist[slug] = h
+        h["items"] = _merge_items(s.get("items", []), h.get("items", []))
+        hist[key] = h
+
+    # Pages go when the term is 180 days old, breaks today's rules ("look like", "air force") or fails the AI check.
     cutoff = (NOW - timedelta(days=keep_days)).strftime("%Y-%m-%d")
-    # Terms flagged under older, looser rules ("look like", "air force", "apple music") lose their page on the next publish.
-    out = [h for h in hist.values()
-           if h.get("last_flagged", "") >= cutoff and is_term(h.get("term", "")) and not is_generic(h.get("term", ""))]
-    out.sort(key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)
-    # one page per idea: "coding agent" and "coding agents" are the same signal; keep the most recent
-    kept, stems = [], set()
-    for h in out:
-        stem = plural_stem(h.get("term", "").lower())
-        if stem in stems:
+    for key, h in list(hist.items()):
+        sound = h.get("last_flagged", "") >= cutoff and is_term(h["term"]) and not is_generic(h["term"])
+        if sound and approved(h["term"], verdicts, published=True):
             continue
-        stems.add(stem)
-        kept.append(h)
-    return kept
+        del hist[key]
+        for slug in [h["slug"], *h.get("aliases", [])]:
+            retired[slug] = {"term": h["term"], "first_flagged": h.get("first_flagged"), "last_flagged": h.get("last_flagged")}
+        if sound:
+            retired[h["slug"]]["entry"] = h
+
+    for slug, r in list(retired.items()):
+        e, key = r.get("entry"), signal_key(r.get("term") or "")
+        if e and e.get("last_flagged", "") < cutoff:
+            del r["entry"]
+        elif e and key not in hist and (key in ALLOWED_KEYS or (verdicts.get(key) or {}).get("keep")):
+            hist[key] = e  # turned down before, accepted now
+            del retired[slug]
+
+    # A retired address whose idea has a page again (or that the AI check called a duplicate of one) redirects there.
+    for slug, r in list(retired.items()):
+        key = signal_key(r.get("term") or "")
+        same = key in hist
+        for _ in range(5):
+            if key in hist or not (verdicts.get(key) or {}).get("same_as"):
+                break
+            key = verdicts[key]["same_as"]
+        h = hist.get(key)
+        if not h:
+            continue
+        del retired[slug]
+        if r.get("entry"):
+            h = hist[key] = (_merge_entries if same else _fold)(h, r["entry"])
+        if slug != h["slug"]:
+            h["aliases"] = sorted({*h.get("aliases", []), slug})
+        if same and r.get("first_flagged") and r["first_flagged"] < h["first_flagged"]:
+            # We flagged it earlier than the page says. How many news stories there were that day isn't known.
+            h["first_flagged"], h["first_news"] = r["first_flagged"], None
+
+    slugs = {h["slug"] for h in hist.values()}
+    for h in hist.values():
+        if h.get("aliases"):
+            h["aliases"] = [a for a in h["aliases"] if a not in slugs]
+    for slug in slugs & retired.keys():
+        del retired[slug]
+    return sorted(hist.values(), key=lambda h: (h.get("last_flagged", ""), h.get("score", 0)), reverse=True)
+
+
+def publish_signals(candidates: list, prev: list, retired: dict, verdicts: dict, limit: int = 12) -> tuple[list, list]:
+    """(live signals, history) from the candidates that may be shown. Safe to run twice on its own output, which is
+    what happens when summarize.py gets new verdicts after collect.py has already published once."""
+    pages = {signal_key(h["term"]) for h in prev if isinstance(h, dict) and h.get("term")}
+    live = [dict(s) for s in candidates if approved(s["term"], verdicts, signal_key(s["term"]) in pages)][:limit]
+    history = update_signal_history(prev, live, retired=retired, verdicts=verdicts)
+    by_key = {signal_key(h["term"]): h for h in history}
+    by_slug = {h["slug"]: h for h in history}
+    shown = {}
+    for s in live:
+        h = by_key.get(signal_key(s["term"])) or by_slug.get(slugify(s["term"]))
+        if not h or h["slug"] in shown:  # "post-quantum" and "post quantum" share a page: list it once
+            continue
+        s["term"] = h["term"]
+        s["slug"] = h["slug"]  # not always slugify(term): a signal keeps the address it was first published at
+        s.pop("about", None)
+        if h.get("about"):
+            s["about"] = h["about"]
+        shown[h["slug"]] = s
+    return list(shown.values()), history
+
+
+def tag_items(items: list, signals: list) -> None:
+    """Mark each story that is part of a live signal with the signal's term."""
+    part_of = {x["id"]: s["term"] for s in signals for x in s["items"]}
+    for i in items:
+        i.pop("signal", None)
+        if i["id"] in part_of:
+            i["signal"] = part_of[i["id"]]
