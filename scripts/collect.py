@@ -78,7 +78,7 @@ TOPICS = {
     "ai": ("AI & ML", r"\b(ai|artificial intelligence|machine learning|deep learning|neural|llms?|language models?|transformers?|gpt\w*|diffusion|agents?|agentic|reinforcement learning|computer vision|multimodal|chatbots?|generative|genai|inference|fine-?tun\w*)\b"),
     "quantum": ("Quantum", r"\b(quantum|qubits?|entangle\w*)\b"),
     "space": ("Space", r"\b(nasa|esa|spacex|satellites?|orbit\w*|rockets?|mars|lunar|moon|astronom\w*|telescopes?|spacecraft|spaceflight|exoplanets?|galax\w*|asteroids?|astrophys\w*)\b"),
-    "bio": ("Bio & Health", r"\b(biotech\w*|genom\w*|genes?|crispr|proteins?|drugs?|medical|medicine|health\w*|clinical|dna|rna|vaccines?|neuro\w*|brain|cancer|patients?|synthetic biology|biolog\w*)\b"),
+    "bio": ("Bio & Health", r"\b(biotech\w*|genom\w*|genes?|crispr|proteins?|drugs?|medical|medicine|health\w*(?![ -](?:probe|check|endpoint)s?\b)|clinical|dna|rna|vaccines?|neuro\w*|brain|cancer|patients?|synthetic biology|biolog\w*)\b"),
     "energy": ("Energy & Climate", r"\b((?<!dark )energy|batter(y|ies)|solar|fusion|nuclear|climate|carbon|power grid|grid-scale|hydrogen|electric vehicles?|evs?|renewables?|emissions?|geothermal)\b"),
     "robotics": ("Robotics", r"\b(robot\w*|drones?|autonomous|humanoids?|self-driving|manipulation)\b"),
     "security": ("Security", r"\b(security|cyber\w*|vulnerabilit\w*|exploits?|malware|ransomware|encryption|privacy|cves?|breach\w*|zero-day|phishing|attackers?|hackers?)\b"),

@@ -160,6 +160,16 @@ class FollowSwitchedOn(unittest.TestCase):
                 shutil.rmtree(tmp)
 
 
+class TopicRules(unittest.TestCase):
+    def test_a_server_health_check_is_not_a_health_story(self):
+        import collect
+        bio = re.compile(collect.TOPICS["bio"][1], re.I)
+        for t in ("Give Cloud Run health probes a recovery policy", "A failing health check", "health-check endpoints"):
+            self.assertIsNone(bio.search(t), t)
+        for t in ("Public health in 2027", "AI in healthcare", "Mental health probing study"):
+            self.assertIsNotNone(bio.search(t), t)
+
+
 class AboutPage(unittest.TestCase):
     def test_it_names_the_builder_and_is_linked_from_every_footer(self):
         tmp = build(ENDPOINT)
