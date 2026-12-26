@@ -169,7 +169,7 @@ def footer() -> str:
     c = CFG["company"]
     return f"""<footer class="footer">
     <nav class="footer-links" aria-label="Site">
-      <a href="{ABS}signals/">Signals</a><a href="{ABS}topics/">Topics</a><a href="{ABS}pricing/">Pricing</a><a href="{ABS}account/">Account</a>
+      <a href="{ABS}signals/">Signals</a><a href="{ABS}topics/">Topics</a><a href="{ABS}pricing/">Pricing</a><a href="{ABS}account/">Account</a><a href="{ABS}about/">About</a>
       <a href="{ABS}feed.xml">RSS</a><a href="https://github.com/{E(repo)}/issues/new?template=suggest-source.yml" rel="noopener">Suggest a source</a>
       <a href="{ABS}privacy/">Privacy</a>{cookie_link()}<a href="{ABS}terms/">Terms</a><a href="{ABS}contact/">Contact</a>
       <a href="https://github.com/{E(repo)}" rel="noopener">Open source</a>
@@ -577,6 +577,27 @@ def build_legal():
     page("contact/", f"Contact — {NAME}", f"Contact {NAME}: support, content removal requests, source suggestions and security reports.", contact)
 
 
+def build_about():
+    repo = E(CFG["github_repo"])
+    company = E(CFG["company"]["name"].rstrip("."))
+    em = E(CFG["company"]["email"])
+    founder = E(CFG["founder"])
+    body = f"""    <section class="prose">
+      <p class="eyebrow">About</p>
+      <h1>About {E(NAME)}</h1>
+      <p>{E(NAME)} is a free, open-source feed of emerging technology. It gathers research papers, code, launches, news, lessons and discussion from over 100 public sources, and refreshes every few hours.</p>
+      <h2>Who builds it</h2>
+      <p>{E(NAME)} is built by <b>{founder}</b> and run by {company}. It began with a simple frustration: hearing about new technology only once it was already everywhere. The aim is to show it earlier, while it's still in papers, code and developer conversations.</p>
+      <h2>How signals are chosen</h2>
+      <p>A <a href="{ABS}signals/">signal</a> is a term turning up in several independent groups of sources, in papers or code as well as discussion, before it's mostly a news story. Software counts the mentions and gives each term a score from 0 to 99. An AI check then turns down terms that aren't specific or new. It can get things wrong, so every signal page lists the stories behind it. The <a href="https://github.com/{repo}#signal-pages-and-social-posts" rel="noopener">scoring rules</a> are public.</p>
+      <h2>How it's paid for</h2>
+      <p>The site is free to read, with no ads. Optional <a href="{ABS}pricing/">paid email digests</a> help cover the cost.</p>
+      <h2>Get in touch</h2>
+      <p>If a signal looks wrong or obvious, or a source is missing, email <a href="mailto:{em}">{em}</a> or <a href="https://github.com/{repo}/issues/new?template=suggest-source.yml" rel="noopener">suggest a source on GitHub</a>.</p>
+    </section>"""
+    page("about/", f"About — {NAME}", f"Who builds {NAME}, how its signals are chosen and how it's paid for.", body)
+
+
 def ranked(items):
     return sorted(items, key=lambda i: ((i.get("heat") or 0) + 25 * (i.get("coverage", 1) - 1), i.get("published", "")), reverse=True)
 
@@ -891,7 +912,7 @@ def build_404():
 
 
 def build_meta_files():
-    paths = ["", "topics/", "pricing/", "privacy/", "terms/", "contact/"]
+    paths = ["", "topics/", "pricing/", "about/", "privacy/", "terms/", "contact/"]
     paths += ["signals/"] + [f"signals/{h['slug']}/" for h in SIGNALS]
     paths += [f"topics/{k}/" for k in indexable_topics()]  # thin topics are noindex, so keep them out of the sitemap
     day = NOW.strftime("%Y-%m-%d")
@@ -952,6 +973,7 @@ def main():
     build_pricing()
     build_account()
     build_legal()
+    build_about()
     build_topics()
     build_signals()
     build_old_signal_addresses()

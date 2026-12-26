@@ -160,6 +160,19 @@ class FollowSwitchedOn(unittest.TestCase):
                 shutil.rmtree(tmp)
 
 
+class AboutPage(unittest.TestCase):
+    def test_it_names_the_builder_and_is_linked_from_every_footer(self):
+        tmp = build(ENDPOINT)
+        try:
+            about = read(tmp, "about/index.html")
+            self.assertIn("built by <b>Joseph Bett</b> and run by Betttech Global Ventures Ltd.", about)
+            for path in ("index.html", "pricing/index.html", "signals/index.html"):
+                self.assertIn('about/">About</a>', read(tmp, path), path)
+            self.assertIn("/about/</loc>", read(tmp, "sitemap.xml"))
+        finally:
+            shutil.rmtree(tmp)
+
+
 class SignalPages(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

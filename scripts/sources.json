@@ -110,7 +110,8 @@
     {"id": "hechinger", "name": "The Hechinger Report", "url": "https://hechingerreport.org/feed/", "topics": ["education"]},
     {"id": "lilian-weng", "name": "Lil'Log (Lilian Weng)", "url": "https://lilianweng.github.io/index.xml", "days": 365, "topics": ["ai"]},
     {"id": "fast-ai", "name": "fast.ai", "url": "https://www.fast.ai/index.xml", "days": 180, "topics": ["ai", "education"]},
-    {"id": "tds", "name": "Towards Data Science", "url": "https://towardsdatascience.com/feed", "topics": ["ai"]}
+    {"id": "tds", "name": "Towards Data Science", "url": "https://towardsdatascience.com/feed", "topics": ["ai"]},
+    {"id": "anriku", "name": "Patterns by Anriku", "url": "https://anriku.com/en/patterns/feed.xml", "limit": 3, "topics": ["software"]}
   ],
 
   "solution": [
