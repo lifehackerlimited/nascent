@@ -150,12 +150,20 @@ For anything that still gets through, add the exact term to [`scripts/signal_sto
 
 1. **Spotted early.** A signal that was flagged when none of the tracked news outlets had mentioned it, at least 5 days ago, and that at least 3 news stories mention now. Once per signal. `enrich.py` records the news count on the day a signal is first flagged (`first_news` in `data/signals.json`); only signals with a recorded 0 qualify, so signals flagged before 16 December 2026 never do.
 2. **Weekly top 5**, on Fridays (change the day with the `SOCIAL_WEEKLY_DAY` variable, 0 = Monday; `off` for never): the week's strongest risers, ranked the same way as the Monday email, linking to the signals page. Skipped if fewer than three signals rose.
-3. **The daily signal.** The strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page.
+3. **The daily signal.** The strongest signal that mainstream outlets haven't picked up and that hasn't been posted in 14 days, linking to its signal page. A signal found in the same run has no page on the site yet, so the post goes to the next strongest one that has, or waits for the next refresh (until 20:00 UTC).
 4. The day's top story with an AI summary, if there is no fresh signal.
 
 Links carry UTM tags (`utm_campaign` is `early`, `weekly` or `daily`). To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
 
-Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts first (for the link, or for the headline of a weekly or spotted-early post). On Threads the post is the headline, description, source line and one topic tag, then the link, trimmed to Threads' 500-character limit.
+Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts first (for the link, or for the headline of a weekly or spotted-early post). Text that is too long loses the source line first, then the third hashtag, then the question, then the end of the description.
+
+**What a post says** (`scripts/social_text.py`). For the daily signal, Claude writes the opening line, one line on why it matters and, every other day, a question for readers. Its answer is only used if it passes a set of checks: length, the signal is named, no links, tags or emojis, and no figure that isn't in the source headlines. Otherwise, or without `ANTHROPIC_API_KEY`, the standard wording goes out ("Early signal: …" and the description from the signal's page).
+
+**Hashtags.** Up to two broad ones that people follow (the list is `TAGS` in `scripts/social_text.py`) and then the signal's own name. Bluesky and Mastodon show them as links. Threads allows one topic per post, so it gets the broad subject, e.g. *Cybersecurity*.
+
+**Pictures** (`scripts/cards.py`). Each current signal gets a picture with its name, score and where it was spotted, and the signals page gets one of the week's top risers. They are the link previews of those pages, and Bluesky posts carry them too. They are made by the Chrome on GitHub's runners; if that fails, `site/assets/og.png` is used.
+
+**Results** (`scripts/social_report.py`). The Summary of every *Collect & publish* run shows how the last week's posts did, which hashtags got a response, and which replies nobody has answered. The same numbers are in `data/social.json`. Likes and views on Threads need the `threads_manage_insights` permission on the token; without it they show as "not available".
 
 ### Threads setup
 

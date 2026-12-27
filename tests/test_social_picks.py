@@ -1,5 +1,8 @@
 """What social.py chooses to post: the "spotted early" post, the Friday top-5 and how repeats are recognised.
 Nothing here talks to the network."""
+import contextlib
+import io
+import json
 import os
 import sys
 import unittest
@@ -67,6 +70,10 @@ class WeeklyTests(unittest.TestCase):
         hist = self.history(3) + [sig("brand-new", history=[["2026-12-17", 70]])]
         self.assertIn("1. Brand New (new)", social.pick_weekly(hist, TODAY)["body"])
 
+    def test_hashtag_is_the_weeks_most_common_subject(self):
+        hist = [dict(h, topics=t) for h, t in zip(self.history(4), (["ai"], ["ai"], ["space"], ["security", "ai"]))]
+        self.assertEqual(social.pick_weekly(hist, TODAY)["tags"], ["AI", "TechNews"])
+
     def test_skipped_when_fewer_than_three_rose(self):
         self.assertIsNone(social.pick_weekly(self.history(2), TODAY))
 
@@ -101,9 +108,9 @@ class AlreadyTests(unittest.TestCase):
 
 
 class PickOrderTests(unittest.TestCase):
-    def run_pick(self, history, weekday_date, social_state=None):
-        now = social.datetime(weekday_date.year, weekday_date.month, weekday_date.day, 13, tzinfo=social.timezone.utc)
-        feed = {"signals": [], "items": []}
+    def run_pick(self, history, weekday_date, social_state=None, feed=None, hour=13):
+        now = social.datetime(weekday_date.year, weekday_date.month, weekday_date.day, hour, tzinfo=social.timezone.utc)
+        feed = feed or {"signals": [], "items": []}
         with mock.patch.object(social, "NOW", now), mock.patch.dict(os.environ, {"SOCIAL_WEEKLY_DAY": ""}), \
                 mock.patch.object(social, "load", lambda name, default: history if name == "signals.json" else feed):
             return social.pick(social_state or {})
@@ -118,8 +125,98 @@ class PickOrderTests(unittest.TestCase):
         self.assertIsNone(self.run_pick(self.rising(), date(2026, 12, 17)))
         self.assertIsNone(self.run_pick(self.rising(), TODAY, {"posted": {"week:2026-W51": "2026-12-18"}}))
 
+    def daily(self, live, hour=13):
+        """Thursday, two signals to choose from; `live` holds the ones whose page is already on the site."""
+        history = [sig("new-thing", first_news=None, topics=["ai"]), sig("older-thing", first_news=None, topics=["space"])]
+        feed = {"signals": [{"slug": "new-thing", "score": 80}, {"slug": "older-thing", "score": 60},
+                            {"slug": "weak-thing", "score": 30}], "items": []}
+        fake = lambda method, url, *a, **k: (200 if url.rstrip("/").split("/")[-1] in live else 404, b"")
+        with mock.patch.object(social, "http", fake), mock.patch.object(social, "FORCE", False), \
+                mock.patch.object(social, "DRY", False), contextlib.redirect_stderr(io.StringIO()):
+            return self.run_pick(history, date(2026, 12, 17), feed=feed, hour=hour)
+
+    def test_strongest_signal_with_a_live_page(self):
+        p = self.daily({"new-thing", "older-thing"})
+        self.assertEqual(p["key"], "new-thing")
+        self.assertEqual(p["tags"], ["AI", "NewThing"])
+        self.assertEqual(p["card"], "signals/new-thing/card.png")
+        self.assertEqual(self.daily({"older-thing"})["key"], "older-thing")
+
+    def test_waits_for_the_page_but_not_for_ever(self):
+        self.assertIsNone(self.daily(set()))
+        self.assertEqual(self.daily(set(), hour=21)["key"], "new-thing")
+
+    def test_network_trouble_does_not_hold_the_post(self):
+        def down(*a, **k):
+            raise OSError("no network")
+        with mock.patch.object(social, "http", down):
+            self.assertTrue(social.page_is_live("https://nascent.today/signals/x/"))
+
     def test_spotted_early_comes_first(self):
         self.assertEqual(self.run_pick(self.rising() + [sig("c-d")], TODAY)["key"], "early:c-d")
+
+
+class ComposeTests(unittest.TestCase):
+    P = {"headline": "Head line.", "body": "Body words here. " * 6, "detail": "Detail.", "question": "Tried it?",
+         "tags": ["AI", "InfoSec", "AgentSkills"], "link": "https://nascent.today/signals/x/?utm_source=mastodon"}
+
+    def test_order_with_hashtags_last(self):
+        text = social.compose(dict(self.P, body="Body."), 500, url_len=23)
+        self.assertEqual(text, "Head line.\n\nBody.\n\nDetail.\n\nTried it?\n\n" + self.P["link"] + "\n\n#AI #InfoSec #AgentSkills")
+
+    def test_what_goes_first_when_space_is_short(self):
+        full = len(social.compose(dict(self.P, link=""), 900))
+        a, b, c, d = (social.compose(dict(self.P, link=""), n) for n in (full - 1, full - 12, full - 25, 100))
+        self.assertNotIn("Detail.", a)
+        self.assertIn("Tried it?\n\n#AI #InfoSec #AgentSkills", a)
+        self.assertTrue(b.endswith("Tried it?\n\n#AI #InfoSec"), b)
+        self.assertNotIn("Tried it?", c)
+        self.assertIn("…\n\n#AI #InfoSec", d)
+        c = d
+        self.assertLessEqual(len(c), 100)
+
+    def test_links_count_as_23_characters_on_mastodon(self):
+        long = dict(self.P, body="word " * 200)
+        text = social.compose(long, 500, url_len=23)
+        self.assertLessEqual(len(text) - len(long["link"]) + 23, 500)
+        self.assertIn(long["link"], text)
+
+
+class BlueskyTests(unittest.TestCase):
+    def test_hashtags_are_marked_in_bytes(self):
+        text = "Naïve #AI café “x”…\n\n#AI #AIAgents #InfoSec"
+        facets = social.tag_facets(text, ["AI", "AIAgents", "InfoSec"])
+        raw = text.encode()
+        got = [raw[f["index"]["byteStart"]:f["index"]["byteEnd"]].decode() for f in facets]
+        self.assertEqual(got, ["#AI", "#AIAgents", "#InfoSec"])
+        self.assertGreater(facets[0]["index"]["byteStart"], raw.index("…".encode()))  # the ones at the end, not in a sentence
+        self.assertEqual(facets[1]["features"][0], {"$type": "app.bsky.richtext.facet#tag", "tag": "AIAgents"})
+
+    def test_what_is_sent(self):
+        sent = {}
+
+        def fake(method, url, headers=None, body=None, timeout=30):
+            if url.endswith("createSession"):
+                return 200, {"accessJwt": "J", "did": "did:plc:us"}
+            if "getAuthorFeed" in url:
+                return 200, {"feed": []}
+            if url.endswith("uploadBlob"):
+                sent["picture"] = body
+                return 200, {"blob": {"ref": "B"}}
+            sent["record"] = json.loads(body)["record"]
+            return 200, {}
+
+        p = {"key": "x", "headline": "A hook.", "body": "Why.", "detail": "", "tags": ["AI"], "card": "signals/none/card.png",
+             "url": "https://nascent.today/signals/x/", "card_title": "t", "card_desc": "d"}
+        env = {"BLUESKY_HANDLE": "h", "BLUESKY_APP_PASSWORD": "p"}
+        with mock.patch.object(social, "http", fake), mock.patch.object(social, "DRY", False), mock.patch.dict(os.environ, env):
+            self.assertEqual(social.post_bluesky(p), "posted")
+        self.assertEqual(sent["record"]["text"], "A hook.\n\nWhy.\n\n#AI")
+        self.assertEqual(sent["record"]["embed"]["external"]["uri"],
+                         "https://nascent.today/signals/x/?utm_source=bluesky&utm_medium=social&utm_campaign=daily")
+        self.assertEqual(sent["record"]["embed"]["external"]["thumb"], {"ref": "B"})
+        with open(os.path.join(social.ROOT, "site", "assets", "og.png"), "rb") as f:
+            self.assertEqual(sent["picture"], f.read())  # no picture of its own: the general one
 
 
 if __name__ == "__main__":
