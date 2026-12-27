@@ -155,7 +155,7 @@ For anything that still gets through, add the exact term to [`scripts/signal_sto
 
 Links carry UTM tags (`utm_campaign` is `early`, `weekly` or `daily`). To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
 
-Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts first (for the link, or for the headline of a weekly or spotted-early post). Text that is too long loses the source line first, then the third hashtag, then the question, then the end of the description.
+Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. The platform that failed is sent the same post again at up to six later refreshes that day. Threads sometimes refuses a post it accepts later, so there each go also waits 30 seconds before publishing, as Meta asks, and makes one fresh try without the separate link preview (its reason for refusing is in the build log). Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts first (for the link, or for the headline of a weekly, spotted-early or story post) and waits for the next refresh if it can't read them. Text that is too long loses the source line first, then the third hashtag, then the question, then the end of the description.
 
 **What a post says** (`scripts/social_text.py`). For the daily signal, Claude writes the opening line, one line on why it matters and, every other day, a question for readers. Its answer is only used if it passes a set of checks: length, the signal is named, no links, tags or emojis, and no figure that isn't in the source headlines. Otherwise, or without `ANTHROPIC_API_KEY`, the standard wording goes out ("Early signal: …" and the description from the signal's page).
 
@@ -163,7 +163,7 @@ Each platform runs on its own: if one fails (bad token, API down), the error goe
 
 **Pictures** (`scripts/cards.py`). Each current signal gets a picture with its name, score and where it was spotted, and the signals page gets one of the week's top risers. They are the link previews of those pages, and Bluesky posts carry them too. They are made by the Chrome on GitHub's runners; if that fails, `site/assets/og.png` is used.
 
-**Results** (`scripts/social_report.py`). The Summary of every *Collect & publish* run shows how the last week's posts did, which hashtags got a response, and which replies nobody has answered. The same numbers are in `data/social.json`. Likes and views on Threads need the `threads_manage_insights` permission on the token; without it they show as "not available".
+**Results** (`scripts/social_report.py`). The Summary of every *Collect & publish* run shows how the last week's posts did, which hashtags got a response, which replies nobody has answered, and which posts a platform never took. The same numbers are in `data/social.json`. Likes and views on Threads need the `threads_manage_insights` permission on the token; without it they show as "not available".
 
 ### Threads setup
 
@@ -182,7 +182,7 @@ Uses Meta's official Threads API. The app stays in development mode, which is fi
 6. **Save it as a secret.** `gh secret set THREADS_ACCESS_TOKEN --repo lifehackerlimited/nascent`, then paste the token when it asks. It never goes in a file.
 7. **Let it renew itself.** Tokens last 60 days. `.github/workflows/threads-token.yml` refreshes it on the 1st and 15th of each month and saves the new one over the secret. GitHub's built-in token can't write secrets, so make a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to **only** `lifehackerlimited/nascent`, permission **Secrets: Read and write** and nothing else, with the longest expiry allowed. Then run `gh secret set THREADS_SECRET_WRITER --repo lifehackerlimited/nascent` and paste it. Set a reminder to replace it before it expires.
 8. **Check the refresh** a day or more after step 5 (Meta won't refresh a token less than 24 hours old): **Actions → Refresh Threads token → Run workflow**. It should say *Threads token refreshed*. If a scheduled refresh fails, GitHub emails you, and the token still has weeks left, so there's time to fix it. If it ever does lapse, Threads posts log `login failed` and are skipped until you repeat steps 5–6. Nothing else is affected.
-9. **First post.** Run **Collect & publish** manually with **Post today's signal now** ticked and `threads` in the platform box, so it posts to Threads only.
+9. **First post.** Run **Collect & publish** manually with **Post today's signal now** ticked and `threads` in the platform box, so it posts to Threads only. Do this after the day's automatic post: before it, a post by hand counts as the day's post for every platform.
 
 ## Refresh schedule
 
