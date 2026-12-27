@@ -65,6 +65,16 @@ class Retries(unittest.TestCase):
         self.assertNotIn("retry", self.social)
         self.assertEqual(self.refresh("2026-12-28T14:40:00+00:00"), [])
 
+    def test_the_rest_of_the_state_file_is_left_alone(self):
+        others = {"first_seen": {"x": "2026-12-01"}, "ai": {"i1": "Why."}}
+        with open(self.state_file, "w") as f:
+            json.dump(others, f)
+        for at, answer in (("12", REFUSED), ("13", REFUSED), ("14", "posted")):
+            self.assertIn("Threads", self.refresh(f"2026-12-28T{at}:40:00+00:00", Threads=answer))
+            with open(self.state_file) as f:
+                state = json.load(f)
+            self.assertEqual({k: state[k] for k in others}, others)
+
     def test_the_same_post_is_sent_again(self):
         self.refresh(Threads=REFUSED)
         self.assertNotIn("signal", self.social["retry"]["post"])  # state.json is on the website: keep it small
@@ -228,6 +238,53 @@ class WhatIsThere(unittest.TestCase):
                 mock.patch.object(social, "weekly_day", lambda: None):
             p = social.pick({})
         self.assertEqual(p["match"], p["headline"])
+        feed["items"][0]["title"] = "word " * 40  # cut at 140 characters, this ends in a space, which no post keeps
+        with mock.patch.object(social, "load", lambda name, default: feed if name == "feed.json" else default), \
+                mock.patch.object(social, "weekly_day", lambda: None):
+            p = social.pick({})
+        self.assertIn(p["match"], social.threads_text(dict(p, link=p["url"])).split("\n"))
+
+
+class SavedPost(unittest.TestCase):
+    """The post kept in state.json for the later tries, sent by the real code for each platform."""
+
+    def test_a_weekly_post_goes_out_whole_on_a_later_try(self):
+        weekly = {"key": "week:2027-W01", "campaign": "weekly", "match": "Top 3 rising signals, week to 8 January", "body": "1. A\n2. B\n3. C",
+                  "headline": "Top 3 rising signals, week to 8 January", "detail": "", "question": "Which of these?", "tags": ["AI"],
+                  "url": "https://nascent.today/signals/", "card_title": "t", "card_desc": "d", "card": "signals/card.png"}
+        yesterday = "Early signal: X\n\nhttps://nascent.today/signals/x/"
+        toots, threads, waiting, refuse = [yesterday], [yesterday], [], True
+
+        def http(method, url, headers=None, body=None, timeout=30):
+            path = social.urllib.parse.urlparse(url).path
+            if path.endswith("verify_credentials") or path.endswith("/me"):
+                return 200, {"id": "1"}
+            if path.endswith("/me/threads"):
+                return 200, {"data": [{"text": t} for t in threads]}
+            if path.endswith("/statuses") and method == "GET":
+                return 200, [{"content": t} for t in toots]
+            if refuse and path.endswith(("/statuses", "/threads_publish")):
+                return (503, "down") if path.endswith("/statuses") else (400, "no")
+            if path.endswith("/statuses"):
+                toots.append(json.loads(body)["status"])
+            elif path.endswith("/threads"):
+                waiting.append(dict(social.urllib.parse.parse_qsl(body.decode()))["text"])
+            elif path.endswith("/threads_publish"):
+                threads.append(waiting[-1])
+            return 200, {"id": "7", "status": "FINISHED"}
+
+        env = {"BLUESKY_HANDLE": "x", "MASTODON_TOKEN": "y", "MASTODON_INSTANCE": "", "THREADS_ACCESS_TOKEN": "z", "SOCIAL_ONLY": "", "SOCIAL_POST_HOUR": ""}
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.multiple(social, DATA=d, DRY=False, FORCE=False, http=http, TODAY="2027-01-08", post_bluesky=lambda p: "posted",
+                                    pick=lambda s: dict(weekly)), mock.patch.object(social.time, "sleep", lambda s: None):
+            for hour in (12, 13):
+                with mock.patch.object(social, "NOW", social.datetime(2027, 1, 8, hour, 40, tzinfo=social.timezone.utc)):
+                    social.main()
+                    self.assertEqual((len(toots), len(threads)), (1, 1) if refuse else (2, 2))
+                refuse = False
+        for text, site in ((toots[1], "mastodon"), (threads[1], "threads")):
+            for part in (weekly["headline"], weekly["body"], weekly["question"], f"utm_source={site}&utm_medium=social&utm_campaign=weekly"):
+                self.assertIn(part, text)
 
 
 if __name__ == "__main__":

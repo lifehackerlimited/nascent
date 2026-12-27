@@ -37,7 +37,7 @@ class FakeThreads:
     def __init__(self, recent=None, me=(200, {"id": "1789", "username": "nascent.today"}),
                  create=(200, {"id": "C1"}), status=(200, {"status": "FINISHED", "id": "C1"}),
                  publish=(200, {"id": "P1"})):
-        self.calls = []
+        self.calls, self.made = [], 0
         self.answers = {"me": me, "recent": (200, {"data": recent or []}), "create": create,
                         "status": status, "publish": publish}
 
@@ -51,9 +51,15 @@ class FakeThreads:
         if method == "GET" and path == "/me":
             return self.answers["me"]
         if method == "GET" and path == "/me/threads":
-            return self.answers["recent"]
+            status, body = self.answers["recent"]
+            if status != 200:
+                return status, body
+            asked = query["fields"].split(",")  # like the real one, it gives only the fields asked for
+            return status, {"data": [{k: v for k, v in t.items() if k in asked} for t in body["data"]]}
         if method == "POST" and path.endswith("/threads"):
-            return self.answers["create"]
+            status, body = self.answers["create"]
+            self.made += 1
+            return status, dict(body, id=f"C{self.made}") if status == 200 else body
         if method == "POST" and path.endswith("/threads_publish"):
             return self.answers["publish"]
         if method == "GET":
@@ -162,6 +168,7 @@ class ThreadsTests(unittest.TestCase):
         result, _ = self.run_with(call)
         self.assertEqual(result, "posted")
         self.assertEqual(len(fake.posts()), 2)
+        self.assertIsNone(next(answers, None))  # it asked again after "in progress"
 
     def test_publish_failure_reported(self):
         fake = FakeThreads(publish=(500, "oops"))
@@ -202,6 +209,7 @@ class ThreadsTests(unittest.TestCase):
         self.assertEqual(second["form"]["text"], first["form"]["text"])  # which still ends with the link
         self.assertEqual(second["form"]["topic_tag"], "Energy")
         self.assertTrue(publish["path"].endswith("/threads_publish"))
+        self.assertEqual(publish["form"]["creation_id"], "C2")  # the fresh post, not the refused one
         self.assertIn("invalid link attachment. [-1/4279047]", log)  # Threads' own reason, in full
         self.assertNotIn(TOKEN, log)
 

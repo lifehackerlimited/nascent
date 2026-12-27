@@ -257,8 +257,8 @@ def pick(social):
     if items:
         i = items[0]
         return {
-            "key": i["id"], "match": i["title"][:140],
-            "headline": i["title"][:140],
+            "key": i["id"], "match": i["title"][:140].strip(),
+            "headline": i["title"][:140].strip(),
             "body": i["ai"],
             "detail": f"via {i['source']}",
             "url": f"{BASE}/",
