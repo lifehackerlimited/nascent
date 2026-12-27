@@ -9,6 +9,7 @@ Run after collect.py (the GitHub workflow does this automatically).
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -119,12 +120,19 @@ def analytics_tag() -> str:
 
 
 def meta(title: str, desc: str, path: str, noindex: bool = False, social: dict | None = None) -> str:
-    """`social` overrides what link previews show: {"title", "desc", "type", "alt"} (each optional)."""
+    """`social` overrides what link previews show: {"title", "desc", "type", "alt", "image"} (each optional). `image` is a
+    picture under site/ (scripts/cards.py); if it hasn't been made, the page keeps the general one."""
     social = social or {}
     og_title, og_desc = social.get("title") or title, social.get("desc") or desc
     url = BASE + "/" + path.lstrip("/")
     og = f"{BASE}/assets/og.png"
     has_og = os.path.exists(os.path.join(SITE, "assets", "og.png"))
+    alt = f"{NAME}: {CFG['tagline']}"
+    card = os.path.join(SITE, social.get("image") or "")
+    if os.path.isfile(card):
+        with open(card, "rb") as f:  # the address changes with the picture, so apps that keep a copy fetch the new one
+            og, has_og = f"{BASE}/{social['image']}?v={hashlib.sha256(f.read()).hexdigest()[:8]}", True
+        alt = social.get("alt") or alt
     lines = [
         f'<meta http-equiv="Content-Security-Policy" content="{csp()}">',
         '<meta name="referrer" content="no-referrer">',
@@ -151,7 +159,9 @@ def meta(title: str, desc: str, path: str, noindex: bool = False, social: dict |
     ]
     if has_og:
         lines.append(f'<meta property="og:image" content="{E(og)}">')
-        lines.append(f'<meta property="og:image:alt" content="{E(social.get("alt") or NAME + ": " + CFG["tagline"])}">')
+        lines.append('<meta property="og:image:width" content="1200">')
+        lines.append('<meta property="og:image:height" content="630">')
+        lines.append(f'<meta property="og:image:alt" content="{E(alt)}">')
     if noindex:
         lines.append('<meta name="robots" content="noindex">')
     tag = analytics_tag()
@@ -667,7 +677,7 @@ ACRONYMS = {"ai", "llm", "llms", "gpu", "gpus", "cpu", "api", "rag", "nasa", "es
             "nlp", "crispr", "mrna", "dna", "rna", "ev", "evs", "iot", "5g", "6g", "uk", "us", "eu", "mcp", "tpu", "npu"}
 
 
-BRANDS = {"github": "GitHub", "gitlab": "GitLab", "openai": "OpenAI", "deepmind": "DeepMind", "chatgpt": "ChatGPT", "youtube": "YouTube", "linkedin": "LinkedIn", "tiktok": "TikTok", "iphone": "iPhone", "ipad": "iPad", "macos": "macOS", "ios": "iOS", "spacex": "SpaceX", "huggingface": "Hugging Face", "xai": "xAI", "nvidia": "Nvidia", "pytorch": "PyTorch", "tensorflow": "TensorFlow", "javascript": "JavaScript", "typescript": "TypeScript", "webassembly": "WebAssembly", "bepicolombo": "BepiColombo", "deepseek": "DeepSeek", "postgresql": "PostgreSQL"}
+BRANDS = {"github": "GitHub", "gitlab": "GitLab", "openai": "OpenAI", "opencode": "OpenCode", "deepmind": "DeepMind", "chatgpt": "ChatGPT", "youtube": "YouTube", "linkedin": "LinkedIn", "tiktok": "TikTok", "iphone": "iPhone", "ipad": "iPad", "macos": "macOS", "ios": "iOS", "spacex": "SpaceX", "huggingface": "Hugging Face", "xai": "xAI", "nvidia": "Nvidia", "pytorch": "PyTorch", "tensorflow": "TensorFlow", "javascript": "JavaScript", "typescript": "TypeScript", "webassembly": "WebAssembly", "bepicolombo": "BepiColombo", "deepseek": "DeepSeek", "postgresql": "PostgreSQL"}
 
 
 def nice(term: str) -> str:
@@ -766,7 +776,9 @@ def signal_social(h: dict, term: str, is_live: bool) -> dict:
         title = f"{term}: early signal, peaked at {h.get('peak', 0)}/99"
     counts = ", ".join(f"{h['stages'][k]} {lbl.lower()}" for k, lbl in STAGE_LABEL if (h.get("stages") or {}).get(k))
     desc = (about + (f" Seen in: {counts}." if counts else ""))[:300]
-    return {"title": f"{title} — {NAME}", "desc": desc, "type": "article", "alt": f"{NAME} signal: {term}"}
+    score = f"score {h.get('score', 0)} out of 99" if is_live else f"peaked at {h.get('peak', 0)} out of 99"
+    return {"title": f"{title} — {NAME}", "desc": desc, "type": "article", "image": f"signals/{h['slug']}/card.png",
+            "alt": f"{NAME} signal: {term}, {score}." + (f" Seen in: {counts}." if counts else "")}
 
 
 def stage_pills(stages: dict) -> str:
@@ -863,7 +875,7 @@ def build_signals():
     </section>"""
     page("signals/", f"Nascent signals: emerging tech before the mainstream — {NAME}",
          "Early signals in emerging technology: ideas spreading across research papers, open-source code and discussion before mainstream news.", body,
-         scripts=follow_scripts())
+         scripts=follow_scripts(), social={"image": "signals/card.png", "alt": "This week's fastest-rising ideas on Nascent"})
 
 
 def atom(path: str, title: str, items: list) -> None:

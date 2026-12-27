@@ -10,6 +10,8 @@ In order of preference:
   4. The day's top story that has an AI summary. Runs after build.py; remembers what it posted in
 data/state.json. Each platform is skipped unless its secrets are set, and a failure never fails the site build.
 
+Hashtags, the Threads topic and the opening lines come from scripts/social_text.py, the pictures from scripts/cards.py.
+
 Secrets (GitHub Actions):
   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD                 Bluesky (use an app password, not the account password)
   MASTODON_TOKEN                                       Mastodon access token (Preferences > Development > New
@@ -18,6 +20,7 @@ Secrets (GitHub Actions):
                                                        threads_content_publish); lasts 60 days, refreshed by
                                                        .github/workflows/threads-token.yml (see README)
 Optional env:
+  ANTHROPIC_API_KEY  Claude writes the opening of a signal post; without it the standard wording is used
   MASTODON_INSTANCE  the account's server, default https://mastodon.social
   SOCIAL_POST_HOUR   hour (UTC) after which the daily post goes out, default 12
   SOCIAL_WEEKLY_DAY  day the weekly top-5 goes out, 0 = Monday ... 6 = Sunday, default 4 (Friday); "off" for never
@@ -38,6 +41,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import social_text  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "site", "data")
@@ -87,14 +93,8 @@ def already(p, text, link=""):
 
 
 def nice(term):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from build import nice as _nice  # same capitalisation as the site
     return _nice(term)
-
-
-def hashtag(name):
-    """"Post-quantum cryptography" -> PostQuantumCryptography, "GLM-5.4" -> GLM54."""
-    return re.sub(r"[^A-Za-z0-9]", "", "".join(w[:1].upper() + w[1:] for w in re.split(r"[\s\-]+", name)))
 
 
 def stage_line(stages):
@@ -104,6 +104,15 @@ def stage_line(stages):
         if n:
             bits.append(f"{n} {one if n == 1 else many}")
     return ", ".join(bits)
+
+
+def page_is_live(url):
+    """Is this page on the site yet? A signal found in this very run is published a few minutes after the post would go
+    out, and until then its link is dead and Mastodon and Threads find no picture. Network trouble counts as yes."""
+    try:
+        return http("GET", url, timeout=15)[0] != 404
+    except Exception:
+        return True
 
 
 # ------------------------------------------------------------------ what to post
@@ -152,13 +161,13 @@ def pick_early(social, history, today=None):
         "url": f"{BASE}/signals/{h['slug']}/",
         "card_title": f"{term}: spotted early by {CFG['site_name']}",
         "card_desc": h.get("about") or f"Flagged by Nascent on {day_month(first)}, before the news picked it up.",
-        "tags": f"#{hashtag(term)} #EmergingTech",
+        "tags": social_text.tag_list(social_text.topic_tags(h.get("topics")), term),
+        "card": f"signals/{h['slug']}/card.png",
     }
 
 
-def pick_weekly(history, today=None, room=200):
+def pick_weekly(history, today=None, room=180):
     """The week's top rising signals as one short post. `room` keeps the list inside Bluesky's 300 characters."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from rising import risers, week_signals  # the same ranking as the Monday email
     today = today or NOW.date()
     top = risers(week_signals(history, today))[:5]
@@ -171,21 +180,25 @@ def pick_weekly(history, today=None, room=200):
     if len(lines) < 3:
         return None
     week = today.isocalendar()
+    subjects = [t for s in top for t in s["topics"][:1]]
     headline = f"Top {len(lines)} rising signals, week to {day_month(today)}"
     return {
         "key": f"week:{week[0]}-W{week[1]:02d}", "campaign": "weekly", "match": headline,
         "headline": headline,
         "body": "\n".join(lines),
         "detail": "",
+        "question": "Which of these were you already following?",
         "url": f"{BASE}/signals/",
         "card_title": f"This week's rising signals: {CFG['site_name']}",
         "card_desc": "Ideas spreading across research papers, open-source code and discussion before mainstream news.",
-        "tags": "#EmergingTech #TechTrends",
+        "tags": social_text.tag_list(social_text.topic_tags(sorted(subjects, key=subjects.count, reverse=True))[:1] + ["TechNews"]),
+        "card": "signals/card.png",
     }
 
 
 # Fridays without the weekly list, so the day's one post can be something else. 15 Jan 2027: Product Hunt launch day.
 NO_WEEKLY_ON = {"2027-01-15"}
+WAIT_UNTIL = 20  # hour (UTC) up to which the daily signal waits for its own page to go live
 
 
 def weekly_day():
@@ -211,19 +224,25 @@ def pick(social):
     sigs = [s for s in feed.get("signals", []) if s.get("slug") in hist and s["slug"] not in recent]
     # Prefer ideas the mainstream hasn't picked up yet; that's the whole point of a signal.
     sigs.sort(key=lambda s: (not s.get("mainstream"), s.get("score", 0)), reverse=True)
-    for s in sigs:
+    sigs = [s for s in sigs if s.get("score", 0) >= 40][:5]
+    if sigs:
+        ready = sigs[0] if DRY else next((s for s in sigs if page_is_live(f"{BASE}/signals/{s['slug']}/")), None)
+        if not ready and NOW.hour < WAIT_UNTIL and not FORCE:
+            print("Social: waiting for the signal's page to go live.", file=sys.stderr)
+            return None
+        s = ready or sigs[0]
         h = hist[s["slug"]]
-        if s.get("score", 0) < 40:
-            continue
+        term = nice(h["term"])
         return {
-            "key": s["slug"],
-            "headline": f"Early signal: {nice(h['term'])}",
+            "key": s["slug"], "signal": h, "term": term,
+            "headline": f"Early signal: {term}",
             "body": h.get("about") or "",
             "detail": f"Spotted across {h.get('sources', 0)} independent source groups: {stage_line(h.get('stages'))}.",
             "url": f"{BASE}/signals/{s['slug']}/",
-            "card_title": f"{nice(h['term'])}: early emerging-tech signal",
+            "card_title": f"{term}: early emerging-tech signal",
             "card_desc": h.get("about") or f"Spotted by Nascent across {h.get('sources', 0)} source groups.",
-            "tags": f"#{hashtag(nice(h['term']))} #EmergingTech",
+            "tags": social_text.tag_list(social_text.topic_tags(h.get("topics")), term),
+            "card": f"signals/{s['slug']}/card.png",
         }
     items = [i for i in feed.get("items", []) if i.get("ai") and i["id"] not in recent
              and i.get("published", "") >= (NOW - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")]
@@ -238,36 +257,72 @@ def pick(social):
             "url": f"{BASE}/",
             "card_title": f"{CFG['site_name']}: {CFG['tagline']}",
             "card_desc": CFG["description"],
-            "tags": "#EmergingTech #TechNews",
+            "tags": social_text.tag_list(social_text.topic_tags(i.get("topics"))[:1] + ["TechNews"]),
         }
     return None
 
 
+def with_opening(p, ask=None):
+    """A signal post with Claude's opening, or unchanged. Every other day it also ends with a question."""
+    if not p.get("signal"):
+        return p
+    text = social_text.write(p["term"], p["signal"], ask_question=NOW.toordinal() % 2 == 0, ask=ask)
+    if not text:
+        return p
+    h = p["signal"]
+    return dict(p, headline=text["hook"], body=text["why"], question=text["question"],
+                detail=f"Nascent signal score {h.get('score', 0)}/99: {stage_line(h.get('stages'))}.",
+                tags=social_text.tag_list(text["tags"], p["term"]) if text["tags"] else p["tags"])
+
+
+def hashtags(p):
+    return " ".join("#" + t for t in p.get("tags") or [])
+
+
 def compose(p, limit, url_len=None):
-    """Fit headline / body / detail / link into the platform limit (X and Mastodon count every link as 23 characters)."""
-    url_cost = url_len if url_len is not None else len(p["link"])
-    parts = [p["headline"], p["body"], p["detail"]]
-    while True:
-        text = "\n\n".join(x for x in parts if x)
-        if len(text) + 2 + url_cost <= limit or not any(parts[1:]):
-            break
-        if parts[2]:
-            parts[2] = ""
-        elif parts[1]:
-            parts[1] = ""
-    text = text[: max(0, limit - 2 - url_cost)]
-    return text + "\n\n" + p["link"]
+    """Fit headline / body / detail / question / link / hashtags into the platform limit (Mastodon counts every link as
+    23 characters). When space is short the detail goes first, then the question, then the body is cut."""
+    link, tags = p.get("link") or "", hashtags(p)
+    end = "".join("\n\n" + x for x in (link, tags) if x)
+    room = limit - len(end) + (len(link) - url_len if link and url_len is not None else 0)
+    parts = [p["headline"], p["body"], p.get("detail") or "", p.get("question") or ""]
+    join = lambda: "\n\n".join(x for x in parts if x)
+    for n in (2, 3):
+        if len(join()) > room:
+            parts[n] = ""
+    if len(join()) > room:
+        parts[1] = shorten(parts[1], room - len(parts[0]) - 2)
+    return shorten(join(), room) + end
+
+
+def shorten(text, n):
+    """Cut at a word, with an ellipsis; "" when there isn't room for anything worth reading."""
+    if len(text) <= n:
+        return text
+    cut = text[:max(0, n - 1)].rsplit(None, 1)[0] if n >= 40 else ""
+    return cut.rstrip(" ,;:.") + "…" if cut else ""
 
 
 # ------------------------------------------------------------------ Bluesky
+def tag_facets(text, tags):
+    """Bluesky only links a hashtag when the post marks where it is, counted in UTF-8 bytes."""
+    out, line = [], text.rfind("\n\n#")
+    for t in tags:
+        at = text.find("#" + t, line) if line >= 0 else -1
+        if at >= 0:
+            start = len(text[:at].encode("utf-8"))
+            out.append({"index": {"byteStart": start, "byteEnd": start + len(("#" + t).encode("utf-8"))},
+                        "features": [{"$type": "app.bsky.richtext.facet#tag", "tag": t}]})
+    return out
+
+
 def post_bluesky(p):
     handle, pw = ENV("BLUESKY_HANDLE"), ENV("BLUESKY_APP_PASSWORD")
     if not (handle and pw):
         return "skipped (no BLUESKY_HANDLE / BLUESKY_APP_PASSWORD)"
     pds = "https://bsky.social/xrpc"
     target = utm(p["url"], "bluesky", p.get("campaign", "daily"))
-    p = dict(p, link=re.sub(r"^https?://", "", p["url"]).rstrip("/"))  # short visible link; the facet carries the full URL
-    text = compose(p, 300)
+    text = compose(dict(p, link=""), 300)  # the preview card below carries the link, so the words get the room
     if DRY:
         return "dry run:\n" + text
     st, sess = http("POST", f"{pds}/com.atproto.server.createSession", {"Content-Type": "application/json"},
@@ -285,16 +340,16 @@ def post_bluesky(p):
                 return "already posted"
     record = {"$type": "app.bsky.feed.post", "text": text, "langs": ["en"],
               "createdAt": NOW.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
-    b = text.encode("utf-8")
-    start = b.rfind(p["link"].encode("utf-8"))
-    if start >= 0:
-        record["facets"] = [{"index": {"byteStart": start, "byteEnd": start + len(p["link"].encode("utf-8"))},
-                             "features": [{"$type": "app.bsky.richtext.facet#link", "uri": target}]}]
+    facets = tag_facets(text, p.get("tags") or [])
+    if facets:
+        record["facets"] = facets
     external = {"uri": target, "title": p["card_title"][:300], "description": p["card_desc"][:1000]}
-    og = os.path.join(ROOT, "site", "assets", "og.png")
-    if os.path.exists(og):
-        st, blob = http("POST", f"{pds}/com.atproto.repo.uploadBlob", dict(auth, **{"Content-Type": "image/png"}),
-                        open(og, "rb").read())
+    pictures = [os.path.join(ROOT, "site", x) for x in (p.get("card"), "assets/og.png") if x]
+    og = next((x for x in pictures if os.path.exists(x) and os.path.getsize(x) < 950_000), None)  # Bluesky takes 1 MB
+    if og:
+        with open(og, "rb") as f:
+            picture = f.read()
+        st, blob = http("POST", f"{pds}/com.atproto.repo.uploadBlob", dict(auth, **{"Content-Type": "image/png"}), picture)
         if st == 200:
             external["thumb"] = blob["blob"]
     record["embed"] = {"$type": "app.bsky.embed.external", "external": external}
@@ -311,9 +366,8 @@ def post_mastodon(p):
     inst = (ENV("MASTODON_INSTANCE") or "https://mastodon.social").rstrip("/")
     if not inst.startswith("http"):
         inst = "https://" + inst
-    # hashtags are how people find posts on Mastodon; they go with the detail line, which is dropped first if long
-    p = dict(p, link=utm(p["url"], "mastodon", p.get("campaign", "daily")), detail="\n\n".join(x for x in (p["detail"], p.get("tags")) if x))
-    text = compose(p, 500, url_len=23)  # Mastodon shows a link preview card from the page's og: tags
+    p = dict(p, link=utm(p["url"], "mastodon", p.get("campaign", "daily")))
+    text = compose(p, 500, url_len=23)  # Mastodon shows a link preview card (with picture) from the page's og: tags
     if DRY:
         return "dry run:\n" + text
     auth = {"Authorization": f"Bearer {token}"}
@@ -340,27 +394,25 @@ THREADS_LIMIT = 500  # characters; Threads counts emoji as their UTF-8 bytes, so
 
 
 def threads_text(p):
-    """Headline, description, source line and one topic tag, then the link, fitted into 500 (counted as UTF-8 bytes).
+    """Headline, description, source line and question, then the link, fitted into 500 (counted as UTF-8 bytes).
 
-    Threads turns only the first hashtag into a topic, so just the first tag is kept. When space runs out the
-    tag goes first, then the source line, then the description is cut with an ellipsis, then the headline.
+    There are no hashtags in the text: Threads allows one topic per post, sent separately. When space runs out the
+    source line goes first, then the question, then the description is cut with an ellipsis, then the headline.
     """
     link = p["link"]
     room = THREADS_LIMIT - 2 - len(link.encode("utf-8"))
     size = lambda t: len(t.encode("utf-8"))
     cut = lambda t, n: (lambda x: x.rstrip() + "…" if x else "")(_trim_bytes(t, n - size("…"))) if size(t) > n else t
-    tag = (p.get("tags") or "").split()[:1]
-    parts = [(p.get("headline") or "").strip(), (p.get("body") or "").strip(), (p.get("detail") or "").strip(),
-             tag[0] if tag else ""]
+    parts = [(p.get(k) or "").strip() for k in ("headline", "body", "detail", "question")]
     join = lambda xs: "\n\n".join(x for x in xs if x)
-    for drop in (3, 2):
+    for drop in (2, 3):
         if size(join(parts)) <= room:
             break
         parts[drop] = ""
     if size(join(parts)) > room and parts[1]:
         parts[1] = cut(parts[1], room - size(join([parts[0], "x"])) + 1)
     if size(join(parts)) > room:
-        parts = [cut(parts[0], room), ""]
+        parts = [cut(parts[0], room)]
     text = join(parts)
     return (text + "\n\n" + link) if text else link
 
@@ -376,9 +428,9 @@ def post_threads(p):
     if not token:
         return "skipped (no THREADS_ACCESS_TOKEN)"
     p = dict(p, link=utm(p["url"], "threads", p.get("campaign", "daily")))
-    text = threads_text(p)
+    text, topic = threads_text(p), social_text.threads_topic(p.get("tags") or [])
     if DRY:
-        return "dry run:\n" + text
+        return f"dry run (topic: {topic}):\n" + text
     form = {"Content-Type": "application/x-www-form-urlencoded"}
     enc = lambda d: urllib.parse.urlencode(dict(d, access_token=token)).encode()
     qs = lambda d: urllib.parse.urlencode(dict(d, access_token=token))
@@ -391,8 +443,11 @@ def post_threads(p):
         for t in recent.get("data", []):
             if already(p, t.get("text") or "", t.get("link_attachment_url") or ""):
                 return "already posted"
-    st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form,
-                   enc({"media_type": "TEXT", "text": text, "link_attachment": p["link"]}))
+    post = {"media_type": "TEXT", "text": text, "link_attachment": p["link"]}
+    st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form, enc(dict(post, topic_tag=topic)))
+    if st == 400 and "topic" in str(box).lower():  # the topic is a nicety: never lose the post over it
+        print(f"Social Threads: topic {topic!r} refused, posting without it", file=sys.stderr)
+        st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form, enc(post))
     if st != 200 or not isinstance(box, dict) or not box.get("id"):
         return f"failed ({st}: {str(box)[:200]})"
     # Text containers are usually ready at once; Meta suggests waiting before publishing, so check the status briefly.
@@ -428,6 +483,7 @@ def main():
     if not p:
         print("Social: nothing fresh to post.", file=sys.stderr)
         return
+    p = with_opening(p)
     ok = False
     only = ENV("SOCIAL_ONLY").lower()
     for name, fn in (("Bluesky", post_bluesky), ("Mastodon", post_mastodon), ("Threads", post_threads)):

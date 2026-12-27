@@ -22,7 +22,18 @@ jobs:
         with:
           node-version: "24"
       - name: Signal filter, site and weekly email (Python)
-        run: python -m unittest discover -s tests -v
+        run: |
+          mkdir -p "$CARD_SAMPLES"
+          python -m unittest discover -s tests -v
+        env:
+          CARD_SAMPLES: ${{ runner.temp }}/cards
+      - name: Keep the sample signal pictures, to look at
+        uses: actions/upload-artifact@v7
+        with:
+          name: signal-pictures
+          path: ${{ runner.temp }}/cards
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Follow endpoint (Node, no dependencies)
         run: node --test test/*.test.mjs
         working-directory: worker

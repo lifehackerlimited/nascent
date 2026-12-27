@@ -6,3 +6,4 @@ site/signals/
 site/data/signals.json
 .claude/
 .cache/
+site/data/social.json

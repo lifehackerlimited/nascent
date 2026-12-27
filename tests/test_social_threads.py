@@ -23,7 +23,7 @@ POST = {
     "body": "A short description.",
     "detail": "Spotted across 4 independent source groups.",
     "url": "https://nascent.today/signals/solid-state-batteries/",
-    "card_title": "t", "card_desc": "d", "tags": "#X",
+    "card_title": "t", "card_desc": "d", "tags": ["Energy", "SolidStateBatteries"],
 }
 
 
@@ -90,7 +90,8 @@ class ThreadsTests(unittest.TestCase):
         text = create["form"]["text"]
         link = "https://nascent.today/signals/solid-state-batteries/?utm_source=threads&utm_medium=social&utm_campaign=daily"
         self.assertEqual(text, "Early signal: Solid-state batteries\n\nA short description.\n\n"
-                         "Spotted across 4 independent source groups.\n\n#X\n\n" + link)
+                         "Spotted across 4 independent source groups.\n\n" + link)
+        self.assertEqual(create["form"]["topic_tag"], "Energy")
         self.assertEqual(create["form"]["link_attachment"], link)
         self.assertNotIn("body that Threads leaves out", text)
         self.assertTrue(publish["path"].endswith("/1789/threads_publish"))
@@ -122,6 +123,20 @@ class ThreadsTests(unittest.TestCase):
         self.assertTrue(result.startswith("failed (400"))
         self.assertEqual(len(fake.posts()), 1)
 
+    def test_refused_topic_is_dropped_not_the_post(self):
+        fake = FakeThreads()
+        answers = iter([(400, '{"error":{"message":"Invalid parameter: topic_tag"}}'), (200, {"id": "C1"})])
+        original = fake.__call__
+
+        def call(method, url, headers=None, body=None, timeout=30):
+            result = original(method, url, headers, body, timeout)
+            return next(answers) if method == "POST" and url.endswith("/threads") else result
+
+        result, log = self.run_with(call)
+        self.assertEqual(result, "posted")
+        self.assertIn("topic 'Energy' refused", log)
+        self.assertNotIn("topic_tag", fake.posts()[1]["form"])
+
     def test_container_error_does_not_publish(self):
         fake = FakeThreads(status=(200, {"status": "ERROR", "error_message": "FAILED_PROCESSING"}))
         result, _ = self.run_with(fake)
@@ -152,7 +167,7 @@ class ThreadsTests(unittest.TestCase):
         fake = FakeThreads()
         with mock.patch.object(social, "DRY", True):
             result, _ = self.run_with(fake)
-        self.assertTrue(result.startswith("dry run:\nEarly signal"))
+        self.assertTrue(result.startswith("dry run (topic: Energy):\nEarly signal"))
         self.assertEqual(fake.calls, [])
 
 
@@ -175,20 +190,20 @@ class ThreadsTextTests(unittest.TestCase):
         self.assertEqual(social.threads_text(p), "Hello\n\nhttps://nascent.today/")
 
 
-    def test_includes_context_and_one_tag(self):
+    def test_includes_context_and_question_but_no_hashtags(self):
         p = {"headline": "Early signal: X", "body": "What X is.", "detail": "Spotted across 4 source groups.",
-             "tags": "#X #EmergingTech", "link": "https://nascent.today/signals/x/"}
+             "question": "Have you tried it?", "tags": ["AI", "X"], "link": "https://nascent.today/signals/x/"}
         self.assertEqual(social.threads_text(p), "Early signal: X\n\nWhat X is.\n\nSpotted across 4 source groups."
-                         "\n\n#X\n\nhttps://nascent.today/signals/x/")
+                         "\n\nHave you tried it?\n\nhttps://nascent.today/signals/x/")
 
     def test_long_body_trimmed_headline_kept(self):
-        p = {"headline": "Early signal: X", "body": "word " * 200, "detail": "Spotted.", "tags": "#X",
+        p = {"headline": "Early signal: X", "body": "word " * 200, "detail": "Spotted.", "question": "Why?",
              "link": "https://nascent.today/signals/x/"}
         text = social.threads_text(p)
         self.assertLessEqual(len(text.encode("utf-8")), 500)
         self.assertTrue(text.startswith("Early signal: X\n\nword"))
         self.assertIn("…", text)
-        self.assertNotIn("#X", text)
+        self.assertNotIn("Why?", text)
         self.assertTrue(text.endswith(p["link"]))
 
 
@@ -199,7 +214,8 @@ class MainTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         for patcher in (mock.patch.object(social, "DATA", self.tmp.name), mock.patch.object(social, "DRY", False),
-                        mock.patch.object(social, "FORCE", True), mock.patch.object(social, "pick", lambda s: dict(POST))):
+                        mock.patch.object(social, "FORCE", True), mock.patch.object(social, "pick", lambda s: dict(POST)),
+                        mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""})):
             patcher.start()
             self.addCleanup(patcher.stop)
 
