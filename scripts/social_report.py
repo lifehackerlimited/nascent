@@ -16,6 +16,7 @@ Run by hand: python scripts/social_report.py   prints the note and writes nothin
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -85,7 +86,7 @@ def mastodon(profile: str) -> dict:
     me = get(f"{api}/accounts/lookup?acct={urllib.parse.quote(m[2])}")
     posts, waiting = [], []
     for s in get(f"{api}/accounts/{me['id']}/statuses?limit=40&exclude_replies=true&exclude_reblogs=true"):
-        text = re.sub(r"<[^>]+>", "", re.sub(r"</p>|<br\s*/?>", "\n", s.get("content") or ""))
+        text = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</p>|<br\s*/?>", "\n", s.get("content") or "")))
         post = {"at": when(s["created_at"]), "url": s.get("url") or "", "first": text.strip().split("\n")[0],
                 "tags": [t["name"] for t in s.get("tags") or []], "question": asks(text), "likes": s.get("favourites_count", 0),
                 "reposts": s.get("reblogs_count", 0) + s.get("quotes_count", 0), "replies": s.get("replies_count", 0)}

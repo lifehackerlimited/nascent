@@ -55,6 +55,13 @@ class Reading(unittest.TestCase):
         self.assertEqual((d["followers"], d["posts"][0]["first"], d["posts"][0]["question"]), (3, "Hook.", False))
         self.assertEqual(d["waiting"][0]["replies"], 1)  # one of the two has our answer
 
+    def test_mastodon_text_is_plain_text(self):
+        status = {"id": "9", "created_at": ago(1), "url": "https://m.example/@n/9", "replies_count": 0,
+                  "content": "<p>Google&#39;s &quot;Agent Skills&quot; &amp; MCP: is it &lt;b&gt;?</p><p>Why.</p>"}
+        with mock.patch.object(sr, "http", answers({"lookup": {"id": "1"}, "/statuses": [status]})):
+            post = sr.mastodon("https://m.example/@n")["posts"][0]
+        self.assertEqual((post["first"], post["question"]), ("Google's \"Agent Skills\" & MCP: is it <b>?", True))
+
     def test_threads_without_permission_for_likes(self):
         post = {"id": "7", "text": "Hook.", "timestamp": "2026-12-27T12:00:00+0000", "permalink": "https://t.example/7", "topic_tag": "AI"}
         with mock.patch.object(sr, "http", answers({"/insights": 403, "me/threads": {"data": [post, dict(post, id="8")]}})), \
