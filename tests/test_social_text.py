@@ -13,7 +13,8 @@ from collect import TOPICS  # noqa: E402
 SIGNAL = {"slug": "anacron-backdoor", "term": "anacron backdoor", "score": 76, "topics": ["security", "software"],
           "about": "A backdoor hidden in the Anacron task scheduler.", "stages": {"paper": 0, "code": 1, "talk": 1, "news": 1},
           "items": [{"t": "Google finds year-old Anacron backdoor affecting Debian, Ubuntu, Kali Linux"},
-                    {"t": "Debian anacron backdoor (CVE-2026-159651): how it hid for a year"}]}
+                    {"t": "Debian anacron backdoor (CVE-2026-159651): how it hid for a year", "s": "DEV Community"},
+                    {"t": "Buy the dip! #crypto", "s": "Bluesky · #cybersecurity"}]}
 GOOD = {"hook": "Google found a backdoor that sat in Debian for a year.",
         "why": "The Anacron backdoor also affects Ubuntu and Kali Linux.",
         "question": "How do you check the packages you never look at?", "tags": ["Linux", "InfoSec"]}
@@ -55,7 +56,7 @@ class Opening(unittest.TestCase):
         self.assertEqual(self.write({**GOOD, "question": "Tell us below."})["question"], "")
 
     def test_standard_wording_when_a_rule_is_broken(self):
-        for bad in ({"hook": ""}, {"why": ""}, {"hook": "x" * 121}, {"hook": "Read https://evil.example now"},
+        for bad in ({"hook": ""}, {"why": ""}, {"hook": "x" * 111}, {"hook": "Read https://evil.example now"},
                     {"hook": "Thanks @someone for this"}, {"hook": "#Linux has a problem"}, {"hook": "Backdoor found 🚨"},
                     {"hook": "Google found a flaw in 40 systems."},  # a figure the headlines don't give
                     {"why": "It affects Ubuntu and Kali Linux."}):   # the signal is never named
@@ -79,6 +80,7 @@ class Opening(unittest.TestCase):
     def test_only_public_facts_are_sent(self):
         seen = {}
         st.write("Anacron Backdoor", SIGNAL, True, ask=lambda system, schema, content: seen.update(json.loads(content)))
+        self.assertEqual([t["title"] for t in seen["story_titles"]], [x["t"] for x in SIGNAL["items"][:2]])  # not the Bluesky post
         self.assertEqual(set(seen), {"term", "description", "story_titles", "ask_question", "allowed_tags"})
 
 
@@ -107,6 +109,12 @@ class WholePost(unittest.TestCase):
         text = social.compose(dict(p, link=""), 300)
         self.assertLessEqual(len(text), 300)
         self.assertIn("h" * st.HOOK_MAX, text)
+
+    def test_question_survives_on_bluesky_at_the_lengths_asked_for(self):
+        _, p = self.post()
+        p = dict(p, headline="h" * (st.HOOK_MAX - 15), body="w" * (st.WHY_MAX - 15), question="q" * (st.QUESTION_MAX - 16) + "?",
+                 tags=["QuantumComputing", "CyberSecurity", "PostQuantumMigration"])
+        self.assertIn("qqq?", social.compose(dict(p, link=""), 300))
 
     def test_other_posts_are_left_alone(self):
         weekly = {"key": "week:2026-W53", "headline": "Top 5", "body": "1. A"}

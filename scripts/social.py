@@ -281,15 +281,22 @@ def hashtags(p):
 
 def compose(p, limit, url_len=None):
     """Fit headline / body / detail / question / link / hashtags into the platform limit (Mastodon counts every link as
-    23 characters). When space is short the detail goes first, then the question, then the body is cut."""
-    link, tags = p.get("link") or "", hashtags(p)
-    end = "".join("\n\n" + x for x in (link, tags) if x)
-    room = limit - len(end) + (len(link) - url_len if link and url_len is not None else 0)
+    23 characters). When space is short the detail goes first, then the third hashtag (the signal's own name, which nobody
+    follows yet), then the question, then the body is cut."""
+    link = p.get("link") or ""
+    end_with = lambda tags: "".join("\n\n" + x for x in (link, hashtags({"tags": tags})) if x)
+    room_with = lambda end: limit - len(end) + (len(link) - url_len if link and url_len is not None else 0)
+    end = end_with(p.get("tags"))
+    room = room_with(end)
     parts = [p["headline"], p["body"], p.get("detail") or "", p.get("question") or ""]
     join = lambda: "\n\n".join(x for x in parts if x)
-    for n in (2, 3):
-        if len(join()) > room:
-            parts[n] = ""
+    if len(join()) > room:
+        parts[2] = ""
+    if len(join()) > room and len(p.get("tags") or []) > 2:
+        end = end_with(p["tags"][:2])
+        room = room_with(end)
+    if len(join()) > room:
+        parts[3] = ""
     if len(join()) > room:
         parts[1] = shorten(parts[1], room - len(parts[0]) - 2)
     return shorten(join(), room) + end

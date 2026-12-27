@@ -155,7 +155,7 @@ For anything that still gets through, add the exact term to [`scripts/signal_sto
 
 Links carry UTM tags (`utm_campaign` is `early`, `weekly` or `daily`). To post straight away, run the *Publish* workflow manually and tick **Post today's signal now**.
 
-Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts first (for the link, or for the headline of a weekly or spotted-early post). Text that is too long loses the source line first, then the question, then the end of the description.
+Each platform runs on its own: if one fails (bad token, API down), the error goes in the build log and the others still post, and the site still publishes. Nothing is posted twice: `data/state.json` remembers what went out, and each poster also checks the account's last 10 posts first (for the link, or for the headline of a weekly or spotted-early post). Text that is too long loses the source line first, then the third hashtag, then the question, then the end of the description.
 
 **What a post says** (`scripts/social_text.py`). For the daily signal, Claude writes the opening line, one line on why it matters and, every other day, a question for readers. Its answer is only used if it passes a set of checks: length, the signal is named, no links, tags or emojis, and no figure that isn't in the source headlines. Otherwise, or without `ANTHROPIC_API_KEY`, the standard wording goes out ("Early signal: …" and the description from the signal's page).
 

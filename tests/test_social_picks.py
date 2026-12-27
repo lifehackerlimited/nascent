@@ -166,12 +166,13 @@ class ComposeTests(unittest.TestCase):
 
     def test_what_goes_first_when_space_is_short(self):
         full = len(social.compose(dict(self.P, link=""), 900))
-        a, b, c = (social.compose(dict(self.P, link=""), n) for n in (full - 1, full - 15, 100))
+        a, b, c, d = (social.compose(dict(self.P, link=""), n) for n in (full - 1, full - 12, full - 25, 100))
         self.assertNotIn("Detail.", a)
-        self.assertIn("Tried it?", a)
-        self.assertNotIn("Tried it?", b)
-        self.assertIn("here.\n\n#AI", b.replace("here. \n", "here.\n"))
-        self.assertIn("…\n\n#AI #InfoSec #AgentSkills", c)
+        self.assertIn("Tried it?\n\n#AI #InfoSec #AgentSkills", a)
+        self.assertTrue(b.endswith("Tried it?\n\n#AI #InfoSec"), b)
+        self.assertNotIn("Tried it?", c)
+        self.assertIn("…\n\n#AI #InfoSec", d)
+        c = d
         self.assertLessEqual(len(c), 100)
 
     def test_links_count_as_23_characters_on_mastodon(self):
