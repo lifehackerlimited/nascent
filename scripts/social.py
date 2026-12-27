@@ -9,6 +9,8 @@ In order of preference:
   3. The strongest Nascent signal that hasn't been posted in the last 14 days, linking to its signal page.
   4. The day's top story that has an AI summary. Runs after build.py; remembers what it posted in
 data/state.json. Each platform is skipped unless its secrets are set, and a failure never fails the site build.
+A platform that didn't take the post is sent the same one again at later refreshes that day; what never went out is
+kept in data/state.json for the results note (scripts/social_report.py).
 
 Hashtags, the Threads topic and the opening lines come from scripts/social_text.py, the pictures from scripts/cards.py.
 
@@ -51,6 +53,7 @@ CFG = json.load(open(os.path.join(ROOT, "config.json")))
 BASE = (os.environ.get("SITE_URL") or CFG["site_url"]).rstrip("/")
 NOW = datetime.now(timezone.utc)
 TODAY = NOW.strftime("%Y-%m-%d")
+REPEAT_AFTER = (NOW - timedelta(days=14)).strftime("%Y-%m-%d")  # pick() may choose a signal again after 14 days
 ENV = lambda k: (os.environ.get(k) or "").strip()
 DRY = ENV("SOCIAL_DRY_RUN") == "1"
 FORCE = ENV("SOCIAL_FORCE") == "1"
@@ -85,11 +88,15 @@ def utm(url, source, campaign="daily"):
 
 def already(p, text, link=""):
     """Is this post already on the account? `text` is a recent post's text, `link` the page it links to.
-    Posts that link to a signal's own page are recognised by that link. The weekly and "spotted early" posts link to
-    pages other posts link to as well, so they are recognised by their headline, which carries a date or the term."""
+    Posts that link to a signal's own page are recognised by that link. The weekly, "spotted early" and story posts link
+    to pages other posts link to as well, so they are recognised by their headline."""
     if p.get("match"):
         return p["match"] in (text or "")
     return p["url"] in (text or "") or (link or "").split("?")[0] == p["url"]
+
+
+# Nothing is posted unless the account's recent posts could be read: an earlier try may have gone out unnoticed.
+UNSURE = "failed (couldn't check whether an earlier try went out)"
 
 
 def nice(term):
@@ -210,7 +217,7 @@ def weekly_day():
 
 def pick(social):
     posted = social.get("posted", {})
-    recent = {k for k, d in posted.items() if d >= (NOW - timedelta(days=14)).strftime("%Y-%m-%d")}
+    recent = {k for k, d in posted.items() if d >= REPEAT_AFTER}
     history = load("signals.json", [])
     early = pick_early(social, history)
     if early:
@@ -250,7 +257,7 @@ def pick(social):
     if items:
         i = items[0]
         return {
-            "key": i["id"],
+            "key": i["id"], "match": i["title"][:140],
             "headline": i["title"][:140],
             "body": i["ai"],
             "detail": f"via {i['source']}",
@@ -340,11 +347,12 @@ def post_bluesky(p):
     did = sess["did"]
     # Don't double-post if the last run posted but its state didn't get published.
     st, af = http("GET", f"{pds}/app.bsky.feed.getAuthorFeed?actor={urllib.parse.quote(did)}&limit=10", auth)
-    if st == 200:
-        for f in af.get("feed", []):
-            rec = f.get("post", {}).get("record", {})
-            if already(p, rec.get("text", ""), ((rec.get("embed") or {}).get("external") or {}).get("uri", "")):
-                return "already posted"
+    if st != 200:
+        return UNSURE
+    for f in af.get("feed", []):
+        rec = f.get("post", {}).get("record", {})
+        if already(p, rec.get("text", ""), ((rec.get("embed") or {}).get("external") or {}).get("uri", "")):
+            return "already posted"
     record = {"$type": "app.bsky.feed.post", "text": text, "langs": ["en"],
               "createdAt": NOW.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
     facets = tag_facets(text, p.get("tags") or [])
@@ -383,7 +391,11 @@ def post_mastodon(p):
     if st != 200:
         return f"login failed ({st})"
     st, recent = http("GET", f"{inst}/api/v1/accounts/{me['id']}/statuses?limit=10&exclude_replies=true", auth)
-    if st == 200 and any(already(p, html.unescape(x.get("content") or "")) for x in recent):
+    if st != 200:
+        return UNSURE
+    # With and without its HTML: Mastodon puts tags inside a headline when a word such as "Node.js" looks like a link.
+    texts = [html.unescape(c + "\n" + re.sub(r"<[^>]+>", "", c)) for c in (x.get("content") or "" for x in recent)]
+    if any(already(p, t) for t in texts):
         return "already posted"
     key = hashlib.sha256(f"{p['key']}|{TODAY}".encode()).hexdigest()
     st, res = http("POST", f"{inst}/api/v1/statuses",
@@ -397,6 +409,7 @@ def post_mastodon(p):
 
 # ------------------------------------------------------------------ Threads
 THREADS_API = "https://graph.threads.com/v1.0"
+THREADS_WAIT = 30  # seconds between making a post and publishing it, as Meta's guide asks; sooner, many were refused
 THREADS_LIMIT = 500  # characters; Threads counts emoji as their UTF-8 bytes, so we count every character that way
 
 
@@ -444,33 +457,126 @@ def post_threads(p):
     st, me = http("GET", f"{THREADS_API}/me?{qs({'fields': 'id,username'})}")
     if st != 200 or not isinstance(me, dict) or not me.get("id"):
         return f"login failed ({st})"
-    # Don't double-post if the last run posted but its state didn't get published.
-    st, recent = http("GET", f"{THREADS_API}/me/threads?{qs({'fields': 'id,text,link_attachment_url', 'limit': 10})}")
-    if st == 200 and isinstance(recent, dict):
-        for t in recent.get("data", []):
-            if already(p, t.get("text") or "", t.get("link_attachment_url") or ""):
-                return "already posted"
-    post = {"media_type": "TEXT", "text": text, "link_attachment": p["link"]}
-    st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form, enc(dict(post, topic_tag=topic)))
-    if st == 400 and "topic" in str(box).lower():  # the topic is a nicety: never lose the post over it
-        print(f"Social Threads: topic {topic!r} refused, posting without it", file=sys.stderr)
-        st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form, enc(post))
-    if st != 200 or not isinstance(box, dict) or not box.get("id"):
-        return f"failed ({st}: {str(box)[:200]})"
-    # Text containers are usually ready at once; Meta suggests waiting before publishing, so check the status briefly.
-    for _ in range(6):
+    def there():
+        """Is the post on the account already? None if the account couldn't be read."""
+        st, recent = http("GET", f"{THREADS_API}/me/threads?{qs({'fields': 'id,text,timestamp,link_attachment_url', 'limit': 10})}")
+        if st != 200 or not isinstance(recent, dict):
+            return None
+        return any(already(p, t.get("text") or "", t.get("link_attachment_url") or "") for t in recent.get("data", [])
+                   if (t.get("timestamp") or TODAY)[:10] >= REPEAT_AFTER)  # an older one is the signal's last time round
+
+    def state(box):
         st, s = http("GET", f"{THREADS_API}/{box['id']}?{qs({'fields': 'status,error_message'})}")
-        status = (s or {}).get("status") if isinstance(s, dict) else None
-        if status == "FINISHED":
-            break
-        if status in ("ERROR", "EXPIRED"):
-            return f"failed (container {status}: {(s or {}).get('error_message', '')})"
-        time.sleep(5)
-    st, res = http("POST", f"{THREADS_API}/{me['id']}/threads_publish", form, enc({"creation_id": box["id"]}))
-    if st == 200 and isinstance(res, dict) and res.get("id"):
-        print(f"Social Threads: post {res['id']} (account @{me.get('username', '?')})", file=sys.stderr)
-        return "posted"
-    return f"failed ({st}: {str(res)[:200]})"
+        return s if st == 200 and isinstance(s, dict) else {}
+
+    # Don't double-post if the last run posted but its state didn't get published.
+    found = there()
+    if found:
+        return "already posted"
+    if found is None:
+        return UNSURE
+    post = {"media_type": "TEXT", "text": text, "link_attachment": p["link"], "topic_tag": topic}
+    for attempt in (1, 2):
+        st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form, enc(post))
+        if st == 400 and "topic" in str(box).lower() and post.pop("topic_tag", None):  # never lose the post over its topic
+            print(f"Social Threads: topic {topic!r} refused, posting without it", file=sys.stderr)
+            st, box = http("POST", f"{THREADS_API}/{me['id']}/threads", form, enc(post))
+        if st != 200 or not isinstance(box, dict) or not box.get("id"):
+            return f"failed ({st}: {threads_error(box)})"
+        time.sleep(THREADS_WAIT)
+        for _ in range(6):
+            s = state(box)
+            if s.get("status") in ("FINISHED", "ERROR", "EXPIRED"):
+                break
+            time.sleep(5)
+        if s.get("status") in ("ERROR", "EXPIRED"):
+            st, why = 400, f"failed (container {s['status']}: {s.get('error_message', '')})"
+        else:
+            st, res = http("POST", f"{THREADS_API}/{me['id']}/threads_publish", form, enc({"creation_id": box["id"]}))
+            if st == 200 and isinstance(res, dict) and res.get("id"):
+                print(f"Social Threads: post {res['id']} (account @{me.get('username', '?')}), try {attempt}", file=sys.stderr)
+                return "posted"
+            why = f"failed ({st}: {threads_error(res)})"
+        if st != 400 or attempt == 2:  # after any other answer it may still have gone out: leave it to the next refresh
+            return why
+        print(f"Social Threads: try 1 {why}, status was {s.get('status')}", file=sys.stderr)
+        found = state(box).get("status") == "PUBLISHED" or there()
+        if found is not False:
+            return "posted" if found else why
+        # The link is also the end of the text, and Threads makes its preview from that when it isn't sent separately.
+        post.pop("link_attachment")
+
+
+def threads_error(body):
+    """Threads' reason for refusing something, in full, with its two codes."""
+    try:
+        e = json.loads(body)["error"]
+        return f"{e.get('error_user_msg') or e['message']} [{e.get('code')}/{e.get('error_subcode')}]"[:300]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return str(body)[:200]
+
+
+# ------------------------------------------------------------------ the day's post
+LATER_TRIES = 6  # refreshes, about an hour apart, that try again after a platform didn't take the post
+
+
+def send(p):
+    """Post to each platform on its own. {platform: what happened}"""
+    only, out = ENV("SOCIAL_ONLY").lower(), {}
+    for name, fn in (("Bluesky", post_bluesky), ("Mastodon", post_mastodon), ("Threads", post_threads)):
+        if (only and only != name.lower()) or name not in p.get("to", (name,)):
+            continue
+        try:
+            out[name] = fn(p)
+        except Exception as e:  # never fail the site build over a social post
+            out[name] = f"error: {type(e).__name__}: {e}"
+        print(f"Social {name}: {out[name]}", file=sys.stderr)
+    return out
+
+
+def why_missed(result):
+    """Our own few words for the public state file; the platform's go in the build log only. None if nothing is missing."""
+    if result in ("posted", "already posted") or result.startswith("skipped"):
+        return None
+    if result.startswith("login failed"):
+        return "sign-in failed"
+    return "refused" if result.startswith(("failed (4", "failed (container")) else "no answer"
+
+
+def note_misses(social, results):
+    """Keep the platforms that didn't take today's post, for a month, and strike off one that has taken it since."""
+    cutoff = (NOW - timedelta(days=30)).strftime("%Y-%m-%d")
+    missed = {d: dict(m) for d, m in social.get("missed", {}).items() if d >= cutoff}
+    today = missed.pop(TODAY, {})
+    for name, r in results.items():
+        why = why_missed(r)
+        if not why:
+            today.pop(name, None)
+        elif r != UNSURE or name not in today:  # not being able to look says nothing new about an earlier refusal
+            today[name] = why
+    if today:
+        missed[TODAY] = today
+    social["missed"] = missed
+    return [name for name, r in results.items() if why_missed(r)]
+
+
+def save(state):
+    json.dump(state, open(os.path.join(DATA, "state.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+
+
+def try_again(state):
+    """Send today's post to the platforms that didn't take it earlier. False when there is nothing to send."""
+    retry = state["social"].get("retry") or {}
+    if retry.get("date") != TODAY or retry.get("tries", 0) >= LATER_TRIES:
+        return False
+    results = send(dict(retry["post"], to=retry["to"]))
+    if not DRY:
+        retry["to"] = [n for n in retry["to"] if n not in results] + note_misses(state["social"], results)
+        retry["tries"] = retry.get("tries", 0) + 1
+        if not retry["to"]:
+            del state["social"]["retry"]
+        save(state)
+    return True
 
 
 def main():
@@ -478,7 +584,8 @@ def main():
     social = state.setdefault("social", {})
     if not FORCE:
         if social.get("last_date") == TODAY:
-            print("Social: already posted today.", file=sys.stderr)
+            if not try_again(state):
+                print("Social: already posted today.", file=sys.stderr)
             return
         if NOW.hour < int(ENV("SOCIAL_POST_HOUR") or 12):
             print("Social: not posting time yet.", file=sys.stderr)
@@ -491,26 +598,27 @@ def main():
         print("Social: nothing fresh to post.", file=sys.stderr)
         return
     p = with_opening(p)
-    ok = False
-    only = ENV("SOCIAL_ONLY").lower()
-    for name, fn in (("Bluesky", post_bluesky), ("Mastodon", post_mastodon), ("Threads", post_threads)):
-        if only and only != name.lower():
-            continue
-        try:
-            r = fn(p)
-        except Exception as e:  # never fail the site build over a social post
-            r = f"error: {type(e).__name__}: {e}"
-        print(f"Social {name}: {r}", file=sys.stderr)
-        ok = ok or r in ("posted", "already posted")
-    if ok and not DRY:
+    results = send(p)
+    went_out = any(r in ("posted", "already posted") for r in results.values())
+    if DRY or not results or (not went_out and social.get("last_date") == TODAY):  # a refused test by hand changes nothing
+        return
+    failed = note_misses(social, results)
+    retry = social.pop("retry", None) or {}
+    owed = [n for n in retry.get("to", []) if n not in results] if retry.get("date") == TODAY else []
+    if owed:  # a post by hand to one platform leaves what another is still owed
+        social["retry"] = dict(retry, to=owed)
+    if went_out:
+        if failed:
+            social["retry"] = {"date": TODAY, "to": failed, "tries": 0, "post": {k: v for k, v in p.items() if k != "signal"}}
         social["last_date"] = TODAY
         posted = social.setdefault("posted", {})
         posted[p["key"]] = TODAY
         if p.get("early"):  # kept for good, so a signal is only ever "spotted early" once
             social["early"] = (social.get("early", []) + [p["early"]])[-500:]
+            posted[p["early"]] = TODAY  # it links to the same page, so it isn't the next fortnight's daily signal either
         cutoff = (NOW - timedelta(days=60)).strftime("%Y-%m-%d")
         social["posted"] = {k: d for k, d in posted.items() if d >= cutoff}
-        json.dump(state, open(os.path.join(DATA, "state.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+    save(state)
 
 
 if __name__ == "__main__":

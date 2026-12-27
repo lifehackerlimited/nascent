@@ -26,6 +26,10 @@ POST = {
     "card_title": "t", "card_desc": "d", "tags": ["Energy", "SolidStateBatteries"],
 }
 
+REFUSED = json.dumps({"error": {"message": "Fatal", "code": -1, "type": "OAuthException", "error_subcode": 4279047,
+                                "is_transient": False, "error_user_title": "Invalid link",
+                                "error_user_msg": "The post you're trying to publish has an invalid link attachment."}})
+
 
 class FakeThreads:
     """Answers the handful of Threads endpoints social.py uses. Override any answer per test."""
@@ -141,7 +145,8 @@ class ThreadsTests(unittest.TestCase):
         fake = FakeThreads(status=(200, {"status": "ERROR", "error_message": "FAILED_PROCESSING"}))
         result, _ = self.run_with(fake)
         self.assertIn("container ERROR", result)
-        self.assertEqual(len(fake.posts()), 1)
+        self.assertEqual([c["path"].rsplit("/", 1)[-1] for c in fake.posts()], ["threads", "threads"])  # made twice, published never
+        self.assertNotIn("link_attachment", fake.posts()[1]["form"])  # the fresh try goes without it here too
 
     def test_waits_for_container_then_publishes(self):
         fake = FakeThreads()
@@ -162,6 +167,92 @@ class ThreadsTests(unittest.TestCase):
         fake = FakeThreads(publish=(500, "oops"))
         result, _ = self.run_with(fake)
         self.assertTrue(result.startswith("failed (500"))
+        self.assertEqual(len(fake.posts()), 2)  # it may have gone out all the same, so no second try straight away
+
+    def test_waits_thirty_seconds_before_publishing(self):
+        fake, waited = FakeThreads(), []
+        with mock.patch.object(social.time, "sleep", lambda s: waited.append((s, len(fake.posts())))):
+            result, _ = self.run_with(fake)
+        self.assertEqual(result, "posted")
+        self.assertEqual(waited, [(30, 1)])  # after the post is made (call 1), before it is published (call 2)
+
+    def refusing(self, *publish, recent=()):
+        """Threads that answers each publish in turn, and each read of the account's posts from the second one on."""
+        fake, publish, recent = FakeThreads(), iter(publish), iter(recent)
+        original, reads = fake.__call__, []
+
+        def call(method, url, headers=None, body=None, timeout=30):
+            result = original(method, url, headers, body, timeout)
+            if url.endswith("/threads_publish"):
+                return next(publish)
+            if "/me/threads" in url:
+                reads.append(url)
+                return next(recent, result) if len(reads) > 1 else result
+            return result
+
+        return fake, call
+
+    def test_refused_link_gets_a_fresh_try_without_the_attachment(self):
+        fake, call = self.refusing((400, REFUSED), (200, {"id": "P2"}))
+        result, log = self.run_with(call)
+        self.assertEqual(result, "posted")
+        first, _, second, publish = fake.posts()
+        self.assertIn("link_attachment", first["form"])
+        self.assertNotIn("link_attachment", second["form"])
+        self.assertEqual(second["form"]["text"], first["form"]["text"])  # which still ends with the link
+        self.assertEqual(second["form"]["topic_tag"], "Energy")
+        self.assertTrue(publish["path"].endswith("/threads_publish"))
+        self.assertIn("invalid link attachment. [-1/4279047]", log)  # Threads' own reason, in full
+        self.assertNotIn(TOKEN, log)
+
+    def test_refused_twice_is_a_failure(self):
+        fake, call = self.refusing((400, REFUSED), (400, REFUSED))
+        result, _ = self.run_with(call)
+        self.assertTrue(result.startswith("failed (400: The post you're trying to publish has an invalid link"), result)
+        self.assertEqual(len(fake.posts()), 4)
+
+    def test_no_second_try_when_the_first_went_out_after_all(self):
+        there = (200, {"data": [{"id": "P1", "text": POST["url"]}]})
+        fake, call = self.refusing((400, REFUSED), recent=[there])
+        self.assertEqual(self.run_with(call)[0], "posted")
+        self.assertEqual(len(fake.posts()), 2)
+
+    def test_no_second_try_when_the_account_can_not_be_read(self):
+        fake, call = self.refusing((400, REFUSED), recent=[(500, "oops")])
+        self.assertTrue(self.run_with(call)[0].startswith("failed (400"))
+        self.assertEqual(len(fake.posts()), 2)
+
+    def test_posts_nothing_unless_the_account_can_be_read(self):
+        fake = FakeThreads()
+        fake.answers["recent"] = (500, "oops")
+        self.assertEqual(self.run_with(fake)[0], social.UNSURE)
+        self.assertEqual(fake.posts(), [])
+
+    def test_the_fresh_try_waits_too(self):
+        fake, call = self.refusing((400, REFUSED), (200, {"id": "P2"}))
+        waited = []
+        with mock.patch.object(social.time, "sleep", waited.append):
+            self.run_with(call)
+        self.assertEqual(waited, [30, 30])
+
+    def test_no_second_try_when_threads_says_it_was_published(self):
+        """A refusal, but the post shows as published before it shows on the account."""
+        fake, call = self.refusing((400, REFUSED))
+        states = iter(["FINISHED", "PUBLISHED"])
+
+        def published(method, url, headers=None, body=None, timeout=30):
+            result = call(method, url, headers, body, timeout)
+            return (200, {"status": next(states)}) if "/C1?" in url else result
+
+        self.assertEqual(self.run_with(published)[0], "posted")
+        self.assertEqual(len(fake.posts()), 2)
+
+    def test_an_old_post_about_the_same_signal_does_not_count(self):
+        """A signal can come round again after 14 days, and ten Threads posts can reach back further than that."""
+        day = lambda n: (social.NOW - social.timedelta(days=n)).strftime("%Y-%m-%dT12:00:00+0000")
+        old, new = ({"id": "9", "text": POST["url"], "timestamp": day(n)} for n in (15, 14))
+        self.assertEqual(self.run_with(FakeThreads(recent=[old]))[0], "posted")
+        self.assertEqual(self.run_with(FakeThreads(recent=[old, new]))[0], "already posted")
 
     def test_dry_run_sends_nothing(self):
         fake = FakeThreads()

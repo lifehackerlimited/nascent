@@ -2,7 +2,8 @@
 """How Nascent's social posts did this week. Reads only; it never posts, likes, follows or replies. Standard library only.
 
 Counts the last 7 days against the 7 before on Bluesky, Mastodon and Threads, then which hashtags and which kind of
-post (with or without a question) got a response over the last 28 days, and which replies nobody has answered.
+post (with or without a question) got a response over the last 28 days, which replies nobody has answered, and which
+posts a platform didn't take (scripts/social.py keeps those in data/state.json).
 
 It runs on every publish because scheduled jobs on this repository are unreliable, so the note is always current:
   - the "Summary" of the latest "Collect & publish" run on GitHub shows it in full;
@@ -25,7 +26,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from social import BASE, CFG, DATA, ENV, THREADS_API, http  # noqa: E402
+from social import BASE, CFG, DATA, ENV, LATER_TRIES, THREADS_API, http, load  # noqa: E402
 from social_text import TAGS  # noqa: E402
 
 NOW = datetime.now(timezone.utc)
@@ -137,9 +138,26 @@ def average(posts: list) -> float | None:
     return round(sum(map(responses, counted)) / len(counted), 1) if counted else None
 
 
-def summarise(platforms: dict) -> dict:
+def trying(state: dict) -> list:
+    """The platforms that haven't taken today's post yet and will be sent it again at a later refresh."""
+    social, today = state.get("social") or {}, NOW.strftime("%Y-%m-%d")
+    if social.get("last_date") != today:  # nobody took it, so the next refresh starts over
+        return sorted((social.get("missed") or {}).get(today) or {})
+    retry = social.get("retry") or {}
+    return sorted(retry["to"]) if retry.get("date") == today and retry["tries"] < LATER_TRIES else []
+
+
+def missed(state: dict) -> list:
+    """This week's posts that a platform never took. They go out from midday, so that is when a missed one counts from."""
+    days, still = (state.get("social") or {}).get("missed") or {}, trying(state)
+    return [{"platform": name, "date": day, "why": why} for day in sorted(days) if NOW - when(f"{day}T12:00:00Z") < WEEK
+            for name, why in sorted(days[day].items()) if not (day == NOW.strftime("%Y-%m-%d") and name in still)]
+
+
+def summarise(platforms: dict, state=None) -> dict:
     """{"Bluesky": bluesky(...), ...} -> the numbers in the note. A platform that couldn't be read is a string."""
-    out = {"generated": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "week_to": NOW.strftime("%Y-%m-%d"), "platforms": {}, "waiting": []}
+    out = {"generated": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "week_to": NOW.strftime("%Y-%m-%d"), "platforms": {}, "waiting": [],
+           "missed": missed(state or {}), "trying": trying(state or {})}
     month, tags = [], {}
     spelling = {t.lower(): t for t in TAGS}  # Mastodon hands tags back in lower case
     for name, d in platforms.items():
@@ -177,6 +195,11 @@ def note(r: dict) -> str:
         w, b = p["week"], p["week_before"]
         prev = None if b["likes"] is None else sum(b[k] for k in COUNTS)
         lines.append(f"| {name} | {show(p['followers'])} | {w['posts']} | " + " | ".join(show(w[k]) for k in COUNTS) + f" | {show(prev)} |")
+    if r["trying"]:
+        lines += ["", f"**Still trying today:** {', '.join(r['trying'])}"]
+    if r["missed"]:
+        lines += ["", f"**Didn't go out this week ({len(r['missed'])}):**", ""]
+        lines += [f"- {m['platform']}, {m['date']}: {m['why']}" for m in r["missed"]]
     if r.get("best"):
         b = r["best"]
         lines += ["", f"**Best post:** [{safe(b['post'])}]({b['url']}) on {b['platform']}, {b['responses']} responses."]
@@ -208,7 +231,7 @@ def read_all() -> dict:
 
 
 def main():
-    r = summarise(read_all())
+    r = summarise(read_all(), load("state.json", {}))
     text = note(r)
     print(text)
     if ENV("GITHUB_STEP_SUMMARY"):  # on GitHub
